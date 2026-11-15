@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isOwnerRole } from "@/lib/roles";
+import { jakartaDateParts } from "@/lib/business";
 
 export async function GET() {
   const session = await auth();
@@ -12,7 +13,7 @@ export async function GET() {
   const orders = await prisma.order.findMany({ where: { status: "SELESAI" } });
   const expenses = await prisma.expense.findMany();
 
-  const totalIncome = orders.reduce((s, o) => s + o.total, 0);
+  const totalIncome = orders.reduce((s, o) => s + o.total - o.refundedAmount, 0);
   const totalExpense = expenses.reduce((s, e) => s + e.amount, 0);
   const profit = totalIncome - totalExpense;
 
@@ -23,11 +24,11 @@ export async function GET() {
     monthly[key] = { income: 0, expense: 0 };
   }
   for (const o of orders) {
-    const key = String(o.createdAt.getMonth() + 1).padStart(2, "0");
-    monthly[key].income += o.total;
+    const key = String(jakartaDateParts(o.createdAt).month + 1).padStart(2, "0");
+    monthly[key].income += o.total - o.refundedAmount;
   }
   for (const e of expenses) {
-    const key = String(e.date.getMonth() + 1).padStart(2, "0");
+    const key = String(jakartaDateParts(e.date).month + 1).padStart(2, "0");
     monthly[key].expense += e.amount;
   }
   const chartData = Object.entries(monthly).map(([month, data]) => ({

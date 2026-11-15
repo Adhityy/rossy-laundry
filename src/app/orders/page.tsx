@@ -128,6 +128,7 @@ export default function OrdersPage() {
 
 function OrderCard({ order, index }: { order: any; index: number }) {
   const isLunas = order.statusPembayaran === "LUNAS";
+  const isRefunded = order.statusPembayaran === "DIKEMBALIKAN" || order.statusPembayaran === "REFUND_SEBAGIAN";
   return (
     <motion.div
       initial={{ opacity: 0, y: 15 }}
@@ -146,9 +147,9 @@ function OrderCard({ order, index }: { order: any; index: number }) {
           <div className="p-4 space-y-4">
             <div className="flex flex-wrap gap-2">
               <StatusBadge status={order.status} />
-              <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${isLunas ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
+              <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${isLunas ? "bg-green-100 text-green-700" : isRefunded ? "bg-purple-100 text-purple-700" : "bg-amber-100 text-amber-700"}`}>
                 {isLunas ? <CheckCircle2 size={12} className="mr-1" /> : <Clock size={12} className="mr-1" />}
-                {isLunas ? "Lunas" : "Belum Lunas"}
+                {isLunas ? "Lunas" : order.statusPembayaran === "DIKEMBALIKAN" ? "Dikembalikan" : isRefunded ? `Refund ${formatCurrency(order.refundedAmount ?? 0)}` : "Belum Lunas"}
               </span>
             </div>
             <div className="text-sm text-muted-foreground">Dibuat pada {formatDateTime(order.createdAt)}</div>

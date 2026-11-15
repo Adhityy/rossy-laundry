@@ -65,6 +65,7 @@ export async function GET(req: Request, { params }: Ctx) {
     status: o.status,
     // --- TAMBAHAN: Field Pembayaran agar terbaca di frontend ---
     statusPembayaran: o.statusPembayaran,
+    refundedAmount: o.refundedAmount,
     metodePembayaran: o.metodePembayaran,
     dibayarPada: o.dibayarPada,
     // -----------------------------------------------------------
@@ -131,6 +132,15 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (parsed.data.action === "pay") {
     if (res.kind !== "admin") {
       return NextResponse.json({ error: "Hanya admin yang bisa menandai lunas" }, { status: 403 });
+    }
+    if (order.status === STATUS_CANCELLED) {
+      return NextResponse.json({ error: "Pesanan yang dibatalkan tidak dapat ditandai lunas." }, { status: 400 });
+    }
+    if (order.statusPembayaran === "LUNAS") {
+      return NextResponse.json({ error: "Pesanan ini sudah lunas." }, { status: 409 });
+    }
+    if (order.statusPembayaran === "DIKEMBALIKAN" || order.statusPembayaran === "REFUND_SEBAGIAN") {
+      return NextResponse.json({ error: "Pembayaran yang sudah direfund perlu direkonsiliasi terlebih dahulu." }, { status: 409 });
     }
 
     try {

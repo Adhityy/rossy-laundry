@@ -98,10 +98,7 @@ export default function TrackingPage() {
       const res = await fetch("/api/payment", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ 
-          orderId: order.orderNumber, 
-          grossAmount: order.total 
-        }),
+        body: JSON.stringify({ orderId: order.orderNumber }),
       });
       
       const data = await res.json();
@@ -286,13 +283,17 @@ export default function TrackingPage() {
   const items = parseItems(order.items);
   const logs = [...(order.statusLogs ?? [])];
   const isLunas = order.statusPembayaran === "LUNAS";
+  const isRefunded = order.statusPembayaran === "DIKEMBALIKAN" || order.statusPembayaran === "REFUND_SEBAGIAN";
+  const canPayOnline = order.statusPembayaran === "BELUM_LUNAS";
   
   const canCancel = !cancelled && !isLunas && (isAdmin || order.status === "MENUNGGU");
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 px-4 py-12 sm:px-6">
       <Script
-        src="https://app.sandbox.midtrans.com/snap/snap.js"
+        src={process.env.NEXT_PUBLIC_MIDTRANS_IS_PRODUCTION === "true"
+          ? "https://app.midtrans.com/snap/snap.js"
+          : "https://app.sandbox.midtrans.com/snap/snap.js"}
         data-client-key={process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY}
         strategy="lazyOnload"
       />
@@ -382,7 +383,7 @@ export default function TrackingPage() {
         </CardContent>
       </Card>
 
-      <Card className={isLunas ? "border-green-200 bg-green-50/30" : ""}>
+      <Card className={isLunas ? "border-green-200 bg-green-50/30" : isRefunded ? "border-purple-200 bg-purple-50/30" : ""}>
         <CardHeader className="space-y-0 pb-3">
           <CardTitle className="flex items-center gap-2 text-base">
             <Wallet size={18} /> Informasi Pembayaran
@@ -392,9 +393,17 @@ export default function TrackingPage() {
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <p className="text-sm text-muted-foreground">Status</p>
-              <p className={`mt-1 flex items-center gap-1.5 text-lg font-bold ${isLunas ? "text-green-700" : "text-amber-600"}`}>
+              <p className={`mt-1 flex items-center gap-1.5 text-lg font-bold ${isLunas ? "text-green-700" : isRefunded ? "text-purple-700" : "text-amber-600"}`}>
                 {isLunas ? <CheckCircle2 size={20} /> : <Info size={20} />}
-                {isLunas ? "LUNAS" : "BELUM LUNAS"}
+                {isLunas
+                  ? "LUNAS"
+                  : order.statusPembayaran === "DIKEMBALIKAN"
+                    ? "DIKEMBALIKAN"
+                    : order.statusPembayaran === "REFUND_SEBAGIAN"
+                      ? "REFUND SEBAGIAN"
+                      : order.statusPembayaran === "DP"
+                        ? "DP / SEBAGIAN"
+                      : "BELUM LUNAS"}
               </p>
               {isLunas && (
                 <p className="text-xs text-green-600 mt-1">
@@ -402,20 +411,30 @@ export default function TrackingPage() {
                   {order.dibayarPada && ` • ${formatDateTime(order.dibayarPada)}`}
                 </p>
               )}
+              {isRefunded && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Dana dikembalikan: {formatCurrency(order.refundedAmount ?? 0)}
+                </p>
+              )}
+              {order.statusPembayaran === "DP" && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Pelunasan perlu dikonfirmasi oleh staf agar jumlah tagihan sesuai.
+                </p>
+              )}
               
-              {!isLunas && (
+              {canPayOnline && (
                 <p className="text-xs text-muted-foreground mt-1">
-                  Pembayaran bisa dilakukan via QRIS atau Tunai.
+                  Pilih metode pembayaran online yang tersedia atau hubungi staf untuk pembayaran tunai.
                 </p>
               )}
             </div>
             
-            {!isLunas && order.status !== "DIBATALKAN" && (
+            {(canPayOnline || (isAdmin && order.statusPembayaran === "DP")) && !isRefunded && order.status !== "DIBATALKAN" && (
               <div className="flex flex-col sm:flex-row gap-2">
                 {/* TOMBOL BAYAR: HANYA TAMPIL UNTUK CUSTOMER */}
-                {!isAdmin && (
+                {!isAdmin && canPayOnline && (
                   <Button onClick={handleBayar} className="bg-blue-600 hover:bg-blue-700">
-                    <CreditCard size={16} className="mr-2" /> Bayar (QRIS)
+                    <CreditCard size={16} className="mr-2" /> Bayar online
                   </Button>
                 )}
                 

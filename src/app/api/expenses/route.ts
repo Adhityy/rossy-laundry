@@ -6,7 +6,7 @@ import { z } from "zod";
 
 const schema = z.object({
   description: z.string().min(1),
-  amount: z.number().min(0),
+  amount: z.number().int().safe().min(0),
   category: z.string(),
   date: z.string().optional(),
 });

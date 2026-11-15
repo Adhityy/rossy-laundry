@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { generateOrderNumber, normalizePhone, phoneVariants } from "@/lib/utils";
 import { DELIVERY_FEE, MIN_ORDER_KG } from "@/lib/data";
 import { isStaffRole } from "@/lib/roles";
+import { toRupiah } from "@/lib/business";
 import { z } from "zod";
 
 const KILOAN_RATES: Record<string, { label: string; rate: number }> = {
@@ -20,10 +21,10 @@ const orderSchema = z.object({
   kiloanType: z.enum(["CUCI_SETRIKA", "SETRIKA", "CUCI_LIPAT", "EXPRESS_1", "EXPRESS_2"]).optional(),
   items: z.array(z.object({
     name: z.string(),
-    qty: z.number().min(1),
+    qty: z.number().int().min(1).max(999),
     price: z.number().min(0),
   })),
-  weight: z.number().optional(),
+  weight: z.number().positive().max(1000).optional(),
   whatsapp: z.string().min(1, "Nomor WhatsApp wajib diisi"),
   deliveryType: z.enum(["PICKUP", "DELIVERY"]),
   pickupAddress: z.string().max(300).optional().or(z.literal("").transform(() => undefined)),
@@ -168,7 +169,7 @@ export async function POST(req: Request) {
         washType: data.washType,
         items: JSON.stringify(items),
         weight,
-        total: subtotal + deliveryFee,
+        total: toRupiah(subtotal + deliveryFee),
         deliveryType: data.deliveryType,
         pickupAddress: data.deliveryType === "DELIVERY" ? data.pickupAddress ?? null : null,
         deliveryFee,
@@ -181,13 +182,15 @@ export async function POST(req: Request) {
 
     const givenName = data.customerName?.trim();
     if (isAdminEntry && givenName) {
-      await prisma.contact
-        .upsert({
+      try {
+        await prisma.contact.upsert({
           where: { phone: whatsapp },
           update: { name: givenName },
           create: { phone: whatsapp, name: givenName },
-        })
-        .catch(() => undefined);
+        });
+      } catch (error) {
+        console.error("Gagal menyimpan nama pelanggan pada catatan lokal", error);
+      }
     }
 
     return NextResponse.json(order, { status: 201 });

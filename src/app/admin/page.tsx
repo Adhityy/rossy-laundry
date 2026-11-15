@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Package, DollarSign, TrendingUp, Clock, FilePlus, CheckCircle2, ListOrdered } from "lucide-react";
+import { Package, DollarSign, TrendingUp, Clock, FilePlus, CheckCircle2, ListOrdered, Send } from "lucide-react";
 import { toast } from "sonner";
 import {
   Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow,
@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ORDER_STATUSES, STATUS_IN_PROGRESS, STATUS_CANCELLED } from "@/lib/data"; // Tambah STATUS_CANCELLED
 import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { jakartaDateParts } from "@/lib/business";
 import type { Order } from "@/lib/types";
 
 function nextOf(status: string) {
@@ -27,6 +28,7 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
   const [orderSearch, setOrderSearch] = useState("");
   const [customerSearch, setCustomerSearch] = useState("");
   const [orderStatusFilter, setOrderStatusFilter] = useState("");
@@ -60,8 +62,30 @@ export default function AdminDashboard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: next }),
       });
-      if (!res.ok) setOrders(previous);
-    } catch { setOrders(previous); }
+      if (!res.ok) {
+        setOrders(previous);
+        toast.error("Gagal mengubah status");
+        return;
+      }
+
+      const result = (await res.json()) as {
+        whatsappNotification?: { sent: boolean; error?: string };
+      };
+      if (next === "SELESAI") {
+        if (result.whatsappNotification?.sent) {
+          toast.success("Pesanan selesai dan notifikasi WhatsApp terkirim");
+        } else {
+          toast.warning(
+            `Status selesai, tetapi notifikasi WhatsApp gagal: ${
+              result.whatsappNotification?.error || "bot tidak terhubung."
+            }`
+          );
+        }
+      }
+    } catch {
+      setOrders(previous);
+      toast.error("Tidak bisa terhubung ke server");
+    }
     finally { setSavingId(null); }
   }
 
@@ -84,6 +108,7 @@ export default function AdminDashboard() {
       } else {
         toast.error("Gagal mengubah status");
       }
+
     } catch {
       toast.error("Terjadi kesalahan sistem");
     } finally {
@@ -91,15 +116,37 @@ export default function AdminDashboard() {
     }
   }
 
-  const today = new Date().toDateString();
-  const todayOrders = orders.filter((o) => new Date(o.createdAt).toDateString() === today);
+  async function retryWhatsApp(orderId: string) {
+    setRetryingId(orderId);
+    try {
+      const response = await fetch(`/api/orders/${orderId}/whatsapp`, { method: "POST" });
+      const result = (await response.json()) as { sent?: boolean; error?: string };
+      if (!response.ok || !result.sent) {
+        throw new Error(result.error || "Notifikasi WhatsApp gagal dikirim.");
+      }
+      setOrders((prev) => prev.map((order) => order.id === orderId
+        ? { ...order, waNotificationSentAt: new Date().toISOString(), waNotificationLastError: null }
+        : order));
+      toast.success("Notifikasi WhatsApp terkirim.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Notifikasi WhatsApp gagal dikirim.");
+    } finally {
+      setRetryingId(null);
+    }
+  }
+
+  const { year: todayYear, month: todayMonth, day: todayDay } = jakartaDateParts(new Date());
+  const todayOrders = orders.filter((order) => {
+    const date = jakartaDateParts(order.createdAt);
+    return date.year === todayYear && date.month === todayMonth && date.day === todayDay;
+  });
 
   const todayRevenue = todayOrders
     .filter((o) => o.status === SELESAI_KEY)
-    .reduce((sum, o) => sum + o.total, 0);
+    .reduce((sum, o) => sum + o.total - (o.refundedAmount ?? 0), 0);
   const totalRevenue = orders
     .filter((o) => o.status === SELESAI_KEY)
-    .reduce((sum, o) => sum + o.total, 0);
+    .reduce((sum, o) => sum + o.total - (o.refundedAmount ?? 0), 0);
 
   const inProgress = orders.filter((o) => STATUS_IN_PROGRESS.includes(o.status as never));
   const completedOrders = orders.filter((o) => o.status === SELESAI_KEY);
@@ -208,6 +255,8 @@ export default function AdminDashboard() {
                   <option value="">Semua status pembayaran</option>
                   <option value="BELUM_LUNAS">Belum Lunas</option>
                   <option value="LUNAS">Lunas</option>
+                  <option value="REFUND_SEBAGIAN">Refund sebagian</option>
+                  <option value="DIKEMBALIKAN">Dikembalikan</option>
                 </select>
               </div>
               <div className="md:hidden">
@@ -237,7 +286,11 @@ export default function AdminDashboard() {
                           </Button>
                         ) : (<StatusBadge status={o.status} />)}
                         
-                        {o.statusPembayaran === 'LUNAS' ? (
+                        {o.statusPembayaran === "DIKEMBALIKAN" || o.statusPembayaran === "REFUND_SEBAGIAN" ? (
+                          <span className="inline-flex items-center rounded-full bg-purple-100 px-3 py-1 text-xs font-medium text-purple-700 ring-1 ring-inset ring-purple-600/20">
+                            {o.statusPembayaran === "DIKEMBALIKAN" ? "Dikembalikan" : `Refund ${formatCurrency(o.refundedAmount ?? 0)}`}
+                          </span>
+                        ) : o.statusPembayaran === 'LUNAS' ? (
                           <span className="inline-flex items-center rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700 ring-1 ring-inset ring-green-600/20">
                             Lunas ({o.metodePembayaran || "QRIS"})
                           </span>
@@ -252,6 +305,22 @@ export default function AdminDashboard() {
                           </button>
                         )}
                       </div>
+                      {o.status === SELESAI_KEY && !o.waNotificationSentAt && (
+                        <div className="mt-2 space-y-1">
+                          {o.waNotificationLastError && (
+                            <p className="max-w-64 text-xs text-destructive">{o.waNotificationLastError}</p>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={retryingId === o.id}
+                            onClick={() => retryWhatsApp(o.id)}
+                          >
+                            <Send size={14} />
+                            {retryingId === o.id ? "Mengirim..." : "Kirim ulang WhatsApp"}
+                          </Button>
+                        </div>
+                      )}
                       <div className="mt-3 text-right">
                          <Link href={`/orders/${o.id}`} className="text-sm text-primary hover:underline">Detail</Link>
                       </div>
@@ -304,7 +373,11 @@ export default function AdminDashboard() {
                               </Button>
                             ) : (<StatusBadge status={o.status} />)}
                             
-                            {o.statusPembayaran === 'LUNAS' ? (
+                            {o.statusPembayaran === "DIKEMBALIKAN" || o.statusPembayaran === "REFUND_SEBAGIAN" ? (
+                              <span className="inline-flex items-center rounded-full bg-purple-100 px-3 py-1 text-xs font-medium text-purple-700 ring-1 ring-inset ring-purple-600/20">
+                                {o.statusPembayaran === "DIKEMBALIKAN" ? "Dikembalikan" : `Refund ${formatCurrency(o.refundedAmount ?? 0)}`}
+                              </span>
+                            ) : o.statusPembayaran === 'LUNAS' ? (
                               <span className="inline-flex items-center rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700 ring-1 ring-inset ring-green-600/20">
                                 Lunas ({o.metodePembayaran || "QRIS"})
                               </span>
@@ -322,7 +395,25 @@ export default function AdminDashboard() {
                         </TableCell>
                         <TableCell className="tabular text-right font-medium">{formatCurrency(o.total)}</TableCell>
                         <TableCell className="pr-6 text-right">
-                          <Link href={`/orders/${o.id}`} className="text-sm text-primary hover:underline">Detail</Link>
+                          <div className="flex items-center justify-end gap-3">
+                            {o.status === SELESAI_KEY && !o.waNotificationSentAt && (
+                              <div className="flex flex-col items-end gap-1">
+                                {o.waNotificationLastError && (
+                                  <span className="max-w-56 text-xs text-destructive">{o.waNotificationLastError}</span>
+                                )}
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={retryingId === o.id}
+                                  onClick={() => retryWhatsApp(o.id)}
+                                >
+                                  <Send size={14} />
+                                  {retryingId === o.id ? "Mengirim..." : "Kirim ulang WA"}
+                                </Button>
+                              </div>
+                            )}
+                            <Link href={`/orders/${o.id}`} className="text-sm text-primary hover:underline">Detail</Link>
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}

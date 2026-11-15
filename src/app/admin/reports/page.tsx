@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ORDER_STATUSES } from "@/lib/data";
 import { formatCurrency } from "@/lib/utils";
+import { belongsToPeriod, jakartaDateAsUtc, jakartaDateParts } from "@/lib/business";
 import type { Order } from "@/lib/types";
 
 type Expense = {
@@ -52,8 +53,8 @@ export default function ReportsPage() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [loading, setLoading] = useState(true);
   const [periodType, setPeriodType] = useState<"month" | "year">("month");
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
-  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth());
+  const [selectedYear, setSelectedYear] = useState(() => jakartaDateParts(new Date()).year);
+  const [selectedMonth, setSelectedMonth] = useState(() => jakartaDateParts(new Date()).month);
 
   // 1. Ambil Data HANYA JIKA Owner
   useEffect(() => {
@@ -79,9 +80,9 @@ export default function ReportsPage() {
   );
 
   const availableYears = useMemo(() => {
-    const years = new Set<number>([new Date().getFullYear()]);
-    orders.forEach((order) => years.add(new Date(order.createdAt).getFullYear()));
-    expenses.forEach((expense) => years.add(new Date(expense.date).getUTCFullYear()));
+    const years = new Set<number>([jakartaDateParts(new Date()).year]);
+    orders.forEach((order) => years.add(jakartaDateParts(order.createdAt).year));
+    expenses.forEach((expense) => years.add(jakartaDateParts(expense.date).year));
     return Array.from(years).sort((a, b) => b - a);
   }, [orders, expenses]);
 
@@ -97,10 +98,11 @@ export default function ReportsPage() {
   const periodIncomeOrders = useMemo(
     () =>
       pesananSelesai.filter((order) => {
-        const createdAt = new Date(order.createdAt);
         return (
-          createdAt.getFullYear() === selectedYear &&
-          (periodType === "year" || createdAt.getMonth() === selectedMonth)
+          belongsToPeriod(order.createdAt, {
+            year: selectedYear,
+            ...(periodType === "month" ? { month: selectedMonth } : {}),
+          })
         );
       }),
     [pesananSelesai, periodType, selectedMonth, selectedYear]
@@ -109,10 +111,11 @@ export default function ReportsPage() {
   const periodExpenses = useMemo(
     () =>
       expenses.filter((expense) => {
-        const expenseDate = new Date(expense.date);
         return (
-          expenseDate.getUTCFullYear() === selectedYear &&
-          (periodType === "year" || expenseDate.getUTCMonth() === selectedMonth)
+          belongsToPeriod(expense.date, {
+            year: selectedYear,
+            ...(periodType === "month" ? { month: selectedMonth } : {}),
+          })
         );
       }),
     [expenses, periodType, selectedMonth, selectedYear]
@@ -133,13 +136,13 @@ export default function ReportsPage() {
     }));
 
     periodIncomeOrders.forEach((order) => {
-      const createdAt = new Date(order.createdAt);
-      const index = periodType === "year" ? createdAt.getMonth() : createdAt.getDate() - 1;
-      data[index].income += order.total;
+      const { month, day } = jakartaDateParts(order.createdAt);
+      const index = periodType === "year" ? month : day - 1;
+      data[index].income += order.total - (order.refundedAmount ?? 0);
     });
     periodExpenses.forEach((expense) => {
-      const expenseDate = new Date(expense.date);
-      const index = periodType === "year" ? expenseDate.getUTCMonth() : expenseDate.getUTCDate() - 1;
+      const { month, day } = jakartaDateParts(expense.date);
+      const index = periodType === "year" ? month : day - 1;
       data[index].expense += expense.amount;
     });
     data.forEach((row) => {
@@ -154,8 +157,7 @@ export default function ReportsPage() {
       EXPENSE_CATEGORIES.forEach(({ value }) => {
         row[value] = expenses
           .filter((expense) => {
-            const expenseDate = new Date(expense.date);
-            return expenseDate.getUTCFullYear() === selectedYear && expenseDate.getUTCMonth() === month.value && expense.category === value;
+            return belongsToPeriod(expense.date, { year: selectedYear, month: month.value }) && expense.category === value;
           })
           .reduce((sum, expense) => sum + expense.amount, 0);
       });
@@ -163,7 +165,10 @@ export default function ReportsPage() {
     });
   }, [expenses, months, selectedYear]);
 
-  const totalPendapatanPeriode = periodIncomeOrders.reduce((sum, order) => sum + order.total, 0);
+  const totalPendapatanPeriode = periodIncomeOrders.reduce(
+    (sum, order) => sum + order.total - (order.refundedAmount ?? 0),
+    0
+  );
   const totalPengeluaranPeriode = periodExpenses.reduce((sum, expense) => sum + expense.amount, 0);
   const labaRugi = totalPendapatanPeriode - totalPengeluaranPeriode;
 
@@ -175,23 +180,145 @@ export default function ReportsPage() {
     try {
       const workbook = new ExcelJS.Workbook();
       workbook.creator = "Rossy Laundry";
+      workbook.subject = `Laporan keuangan ${periodLabel}`;
+      workbook.created = new Date();
+
+      const colors = {
+        navy: "FF17324D",
+        blue: "FF2563EB",
+        paleBlue: "FFEFF6FF",
+        paleGreen: "FFECFDF5",
+        paleRed: "FFFEF2F2",
+        paleGray: "FFF4F4F5",
+        white: "FFFFFFFF",
+        text: "FF18181B",
+        muted: "FF52525B",
+        border: "FFE4E4E7",
+      };
+      const currencyFormat = '"Rp" #,##0;[Red]("Rp" #,##0)';
+
+      function addTableHeading(
+        sheet: ExcelJS.Worksheet,
+        title: string,
+        subtitle: string,
+        headers: string[]
+      ) {
+        const lastColumn = sheet.columns.length;
+        sheet.mergeCells(1, 1, 1, lastColumn);
+        sheet.getCell(1, 1).value = title;
+        sheet.getCell(1, 1).font = { name: "Aptos Display", size: 18, bold: true, color: { argb: colors.white } };
+        sheet.getCell(1, 1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: colors.navy } };
+        sheet.getCell(1, 1).alignment = { vertical: "middle" };
+        sheet.getRow(1).height = 34;
+
+        sheet.mergeCells(2, 1, 2, lastColumn);
+        sheet.getCell(2, 1).value = subtitle;
+        sheet.getCell(2, 1).font = { name: "Aptos", size: 10, italic: true, color: { argb: colors.muted } };
+        sheet.getCell(2, 1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: colors.paleBlue } };
+        sheet.getCell(2, 1).alignment = { vertical: "middle" };
+        sheet.getRow(2).height = 22;
+        sheet.getRow(3).height = 8;
+
+        const headerRow = sheet.addRow(headers);
+        headerRow.height = 26;
+        headerRow.eachCell((cell) => {
+          cell.font = { name: "Aptos", size: 10, bold: true, color: { argb: colors.white } };
+          cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: colors.blue } };
+          cell.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+          cell.border = { bottom: { style: "thin", color: { argb: colors.navy } } };
+        });
+
+        sheet.views = [{ state: "frozen", ySplit: 4, showGridLines: false }];
+        sheet.autoFilter = `A4:${sheet.getColumn(lastColumn).letter}4`;
+        sheet.pageSetup = {
+          orientation: "landscape",
+          fitToPage: true,
+          fitToWidth: 1,
+          fitToHeight: 0,
+          margins: { left: 0.3, right: 0.3, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 },
+        };
+      }
 
       const summarySheet = workbook.addWorksheet("Ringkasan");
-      summarySheet.addRows([
-        ["Laporan keuangan Rossy Laundry"],
-        ["Periode", periodLabel],
-        ["Pendapatan", totalPendapatanPeriode],
-        ["Pengeluaran", totalPengeluaranPeriode],
-        ["Laba / rugi", labaRugi],
-      ]);
+      summarySheet.columns = [{ width: 25 }, { width: 19 }, { width: 25 }, { width: 19 }];
+      summarySheet.mergeCells("A1:D1");
+      summarySheet.getCell("A1").value = "LAPORAN KEUANGAN";
+      summarySheet.getCell("A1").font = { name: "Aptos Display", size: 20, bold: true, color: { argb: colors.white } };
+      summarySheet.getCell("A1").fill = { type: "pattern", pattern: "solid", fgColor: { argb: colors.navy } };
+      summarySheet.getCell("A1").alignment = { vertical: "middle" };
+      summarySheet.getRow(1).height = 40;
+      summarySheet.mergeCells("A2:D2");
+      summarySheet.getCell("A2").value = `Rossy Laundry  •  Periode ${periodLabel}`;
+      summarySheet.getCell("A2").font = { name: "Aptos", size: 11, color: { argb: colors.muted } };
+      summarySheet.getCell("A2").fill = { type: "pattern", pattern: "solid", fgColor: { argb: colors.paleBlue } };
+      summarySheet.getCell("A2").alignment = { vertical: "middle" };
+      summarySheet.getRow(2).height = 26;
+
+      summarySheet.mergeCells("A4:B4");
+      summarySheet.mergeCells("C4:D4");
+      summarySheet.getCell("A4").value = "TOTAL PENDAPATAN";
+      summarySheet.getCell("C4").value = "TOTAL PENGELUARAN";
+      summarySheet.mergeCells("A5:B5");
+      summarySheet.mergeCells("C5:D5");
+      summarySheet.getCell("A5").value = totalPendapatanPeriode;
+      summarySheet.getCell("C5").value = totalPengeluaranPeriode;
+      summarySheet.mergeCells("A7:B7");
+      summarySheet.mergeCells("C7:D7");
+      summarySheet.getCell("A7").value = "LABA / RUGI";
+      summarySheet.getCell("C7").value = labaRugi;
+      for (const [labelCell, valueCell, fill] of [
+        ["A4", "A5", colors.paleGreen],
+        ["C4", "C5", colors.paleRed],
+        ["A7", "C7", labaRugi >= 0 ? colors.paleGreen : colors.paleRed],
+      ] as const) {
+        summarySheet.getCell(labelCell).font = { name: "Aptos", size: 10, bold: true, color: { argb: colors.muted } };
+        summarySheet.getCell(labelCell).alignment = { vertical: "middle" };
+        summarySheet.getCell(labelCell).fill = { type: "pattern", pattern: "solid", fgColor: { argb: fill } };
+        summarySheet.getCell(valueCell).font = { name: "Aptos Display", size: 18, bold: true, color: { argb: colors.text } };
+        summarySheet.getCell(valueCell).numFmt = currencyFormat;
+        summarySheet.getCell(valueCell).alignment = { vertical: "middle" };
+        summarySheet.getCell(valueCell).fill = { type: "pattern", pattern: "solid", fgColor: { argb: fill } };
+      }
+      summarySheet.getRow(4).height = 24;
+      summarySheet.getRow(5).height = 38;
+      summarySheet.getRow(6).height = 10;
+      summarySheet.getRow(7).height = 38;
+      summarySheet.mergeCells("A9:B9");
+      summarySheet.mergeCells("C9:D9");
+      summarySheet.getCell("A9").value = "Pesanan selesai";
+      summarySheet.getCell("C9").value = periodIncomeOrders.length;
+      summarySheet.mergeCells("A10:B10");
+      summarySheet.mergeCells("C10:D10");
+      summarySheet.getCell("A10").value = "Transaksi pengeluaran";
+      summarySheet.getCell("C10").value = periodExpenses.length;
+      for (const rowNumber of [9, 10]) {
+        for (const column of ["A", "C"]) {
+          const cell = summarySheet.getCell(`${column}${rowNumber}`);
+          cell.font = { name: "Aptos", size: 10, color: { argb: colors.muted } };
+          cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: colors.paleGray } };
+          cell.alignment = { vertical: "middle" };
+        }
+        summarySheet.getCell(`C${rowNumber}`).font = { name: "Aptos", size: 11, bold: true, color: { argb: colors.text } };
+        summarySheet.getCell(`C${rowNumber}`).alignment = { vertical: "middle", horizontal: "right" };
+        summarySheet.getRow(rowNumber).height = 24;
+      }
+      summarySheet.views = [{ state: "normal", showGridLines: false }];
+      summarySheet.pageSetup = {
+        orientation: "landscape",
+        fitToPage: true,
+        fitToWidth: 1,
+        fitToHeight: 1,
+        margins: { left: 0.5, right: 0.5, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 },
+      };
 
       const trendSheet = workbook.addWorksheet("Tren");
       trendSheet.columns = [
         { header: "Periode", key: "period", width: 20 },
-        { header: "Pendapatan", key: "income", width: 18 },
-        { header: "Pengeluaran", key: "expense", width: 18 },
-        { header: "Laba / rugi", key: "profit", width: 18 },
+        { header: "Pendapatan", key: "income", width: 22, style: { numFmt: currencyFormat } },
+        { header: "Pengeluaran", key: "expense", width: 22, style: { numFmt: currencyFormat } },
+        { header: "Laba / rugi", key: "profit", width: 22, style: { numFmt: currencyFormat } },
       ];
+      addTableHeading(trendSheet, "Tren keuangan", `Pendapatan, pengeluaran, dan laba/rugi • ${periodLabel}`, ["Periode", "Pendapatan", "Pengeluaran", "Laba / rugi"]);
       pendapatanPeriode.forEach((row) =>
         trendSheet.addRow({
           period: row.label,
@@ -208,8 +335,15 @@ export default function ReportsPage() {
           header: label.split(" (")[0],
           key: value,
           width: 20,
+          style: { numFmt: currencyFormat },
         })),
       ];
+      addTableHeading(
+        categorySheet,
+        "Pengeluaran per kategori",
+        `Rincian pengeluaran bulanan berdasarkan kategori • ${selectedYear}`,
+        ["Bulan", ...EXPENSE_CATEGORIES.map(({ label }) => label.split(" (")[0])]
+      );
       pengeluaranPerKategoriPerBulan.forEach((row) => {
         categorySheet.addRow({
           month: row.label,
@@ -222,36 +356,55 @@ export default function ReportsPage() {
         { header: "Tanggal", key: "date", width: 18 },
         { header: "Deskripsi", key: "description", width: 32 },
         { header: "Kategori", key: "category", width: 20 },
-        { header: "Jumlah", key: "amount", width: 18 },
+        { header: "Jumlah", key: "amount", width: 22, style: { numFmt: currencyFormat } },
       ];
-      expenses.forEach((expense) =>
+      addTableHeading(expenseSheet, "Riwayat pengeluaran", `Seluruh transaksi pengeluaran • laporan ${periodLabel}`, ["Tanggal", "Deskripsi", "Kategori", "Jumlah"]);
+      periodExpenses.forEach((expense) =>
         expenseSheet.addRow({
-          date: new Date(expense.date).toISOString().slice(0, 10),
+          date: jakartaDateAsUtc(expense.date),
           description: expense.description,
           category: CATEGORY_LABELS[expense.category] ?? expense.category,
           amount: expense.amount,
         })
       );
+      expenseSheet.getColumn("date").numFmt = "dd mmmm yyyy";
 
       const incomeSheet = workbook.addWorksheet("Pendapatan pesanan");
       incomeSheet.columns = [
         { header: "Tanggal", key: "date", width: 18 },
         { header: "No. order", key: "orderNumber", width: 22 },
         { header: "Pelanggan", key: "customer", width: 28 },
-        { header: "Pendapatan", key: "income", width: 18 },
+        { header: "Nilai pesanan", key: "gross", width: 22, style: { numFmt: currencyFormat } },
+        { header: "Refund", key: "refund", width: 22, style: { numFmt: currencyFormat } },
+        { header: "Pendapatan bersih", key: "income", width: 24, style: { numFmt: currencyFormat } },
       ];
-      pesananSelesai.forEach((order) =>
+      addTableHeading(incomeSheet, "Pendapatan pesanan", `Pendapatan bersih setelah refund • laporan ${periodLabel}`, ["Tanggal", "No. order", "Pelanggan", "Nilai pesanan", "Refund", "Pendapatan bersih"]);
+      periodIncomeOrders.forEach((order) =>
         incomeSheet.addRow({
-          date: new Date(order.createdAt).toLocaleDateString("id-ID"),
+          date: jakartaDateAsUtc(order.createdAt),
           orderNumber: order.orderNumber,
           customer: order.customerName || order.user?.name || "Tanpa nama",
-          income: order.total,
+          gross: order.total,
+          refund: order.refundedAmount ?? 0,
+          income: order.total - (order.refundedAmount ?? 0),
         })
       );
+      incomeSheet.getColumn("date").numFmt = "dd mmmm yyyy";
 
       [trendSheet, categorySheet, expenseSheet, incomeSheet].forEach((sheet) => {
-        sheet.getRow(1).font = { bold: true };
-        sheet.views = [{ state: "frozen", ySplit: 1 }];
+        sheet.eachRow((row, rowNumber) => {
+          if (rowNumber > 4) {
+            row.height = 22;
+            row.eachCell((cell) => {
+              cell.font = { name: "Aptos", size: 10, color: { argb: colors.text } };
+              cell.alignment = { vertical: "middle" };
+              cell.border = { bottom: { style: "hair", color: { argb: colors.border } } };
+              if (rowNumber % 2 === 1) {
+                cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: colors.paleGray } };
+              }
+            });
+          }
+        });
       });
       const buffer = await workbook.xlsx.writeBuffer();
       const blob = new Blob([buffer as BlobPart], {
@@ -260,9 +413,9 @@ export default function ReportsPage() {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `laporan-rossy-laundry-${selectedYear}-${String(selectedMonth + 1).padStart(2, "0")}.xlsx`;
+      anchor.download = `laporan-rossy-laundry-${periodType === "year" ? selectedYear : `${selectedYear}-${String(selectedMonth + 1).padStart(2, "0")}`}.xlsx`;
       anchor.click();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
       console.error("Gagal mengekspor laporan Excel", error);
       toast.error("Gagal mengekspor laporan ke Excel.");

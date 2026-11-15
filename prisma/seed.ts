@@ -4,44 +4,28 @@ import { PRICES } from "./prices";
 
 const prisma = new PrismaClient();
 
-// Akun pemilik. Ganti password lewat menu profil / ubah di DB setelah dipakai.
-const OWNER_EMAIL = "owner@rossy.com";
-const OWNER_PASSWORD = "2NbiWqZPxeNl6PT7";
-
-async function seedUsers() {
-  const accounts = [
-    {
-      name: "Admin Rossy",
-      email: "admin@rossy.com",
-      phone: "087880568880",
-      password: "admin123",
-      role: "ADMIN",
-    },
-    {
-      name: "Pelanggan Demo",
-      email: "customer@rossy.com",
-      phone: "081234567890",
-      password: "customer123",
-      role: "CUSTOMER",
-    },
-    {
-      name: "Pemilik Rossy",
-      email: OWNER_EMAIL,
-      phone: "087880568880",
-      password: OWNER_PASSWORD,
-      role: "ADMIN",
-    },
-  ];
-
-  for (const acc of accounts) {
-    const hash = await bcrypt.hash(acc.password, 10);
-    await prisma.user.upsert({
-      where: { email: acc.email },
-      // Jangan timpa password kalau sudah diganti manual.
-      update: { name: acc.name, role: acc.role, phone: acc.phone },
-      create: { ...acc, password: hash },
-    });
+async function seedOwner() {
+  const email = process.env.SEED_OWNER_EMAIL?.trim().toLowerCase();
+  const password = process.env.SEED_OWNER_PASSWORD;
+  const name = process.env.SEED_OWNER_NAME?.trim();
+  if (!email || !password || !name) {
+    throw new Error("SEED_OWNER_EMAIL, SEED_OWNER_NAME, dan SEED_OWNER_PASSWORD wajib diatur.");
   }
+  if (password.length < 12) {
+    throw new Error("SEED_OWNER_PASSWORD minimal 12 karakter.");
+  }
+
+  const hash = await bcrypt.hash(password, 12);
+  await prisma.user.upsert({
+    where: { email },
+    update: { name, role: "OWNER" },
+    create: {
+      name,
+      email,
+      password: hash,
+      role: "OWNER",
+    },
+  });
 }
 
 async function seedPrices() {
@@ -68,7 +52,7 @@ async function seedPrices() {
 }
 
 async function main() {
-  await seedUsers();
+  await seedOwner();
   await seedPrices();
 
   const [users, prices] = await Promise.all([
@@ -82,8 +66,8 @@ async function main() {
 }
 
 main()
-  .catch((e) => {
-    console.error(e);
-    process.exit(1);
+  .catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
   })
   .finally(() => prisma.$disconnect());

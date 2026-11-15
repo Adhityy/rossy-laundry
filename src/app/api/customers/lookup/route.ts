@@ -29,6 +29,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Nomor tidak valid" }, { status: 400 });
   }
   const normalized = normalizePhone(raw) || "";
+  const externalConsent = new URL(req.url).searchParams.get("externalConsent") === "1";
 
   // 1. akun terdaftar
   const user = await prisma.user.findFirst({
@@ -54,16 +55,32 @@ export async function GET(req: Request) {
     });
   }
 
-  // 3. OSINT. Hasilnya dijinakkan ke Contact supaya sekali saja hit Truecaller.
+  if (!externalConsent) {
+    return NextResponse.json({
+      found: false,
+      source: "lokal",
+      detail: "pencarian eksternal belum disetujui",
+    });
+  }
+
+  const adminUserId = (session.user as { id?: string }).id;
+  if (!adminUserId) {
+    return NextResponse.json({ error: "Identitas admin tidak tersedia" }, { status: 401 });
+  }
+  await prisma.phoneLookupConsent.upsert({
+    where: { phone: normalized },
+    update: { adminUserId, consentAt: new Date() },
+    create: { phone: normalized, adminUserId },
+  });
+
+  // 3. OSINT only after the customer has explicitly agreed to this lookup.
   const hit = await lookupPhoneName(normalized || raw);
   if (hit.name && normalized) {
-    await prisma.contact
-      .upsert({
-        where: { phone: normalized },
-        update: { name: hit.name },
-        create: { phone: normalized, name: hit.name },
-      })
-      .catch(() => undefined);
+    await prisma.contact.upsert({
+      where: { phone: normalized },
+      update: { name: hit.name },
+      create: { phone: normalized, name: hit.name },
+    });
     return NextResponse.json({ found: true, source: "osint", name: hit.name, email: null, address: null });
   }
 
@@ -72,4 +89,21 @@ export async function GET(req: Request) {
     source: "osint",
     detail: hit.detail ?? null,
   });
+}
+
+export async function DELETE(req: Request) {
+  const session = await auth();
+  const role = (session?.user as { role?: string } | undefined)?.role;
+  if (!session?.user || !isStaffRole(role)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: session?.user ? 403 : 401 });
+  }
+
+  const phone = normalizePhone(new URL(req.url).searchParams.get("phone") ?? "");
+  if (!phone) return NextResponse.json({ error: "Nomor tidak valid" }, { status: 400 });
+
+  await prisma.$transaction([
+    prisma.contact.deleteMany({ where: { phone } }),
+    prisma.phoneLookupConsent.deleteMany({ where: { phone } }),
+  ]);
+  return NextResponse.json({ ok: true });
 }

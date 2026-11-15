@@ -1,47 +1,52 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
-import { ORDER_STATUSES, STATUS_CANCELLED } from "@/lib/data";
-import { isStaffRole } from "@/lib/roles";
 import { z } from "zod";
+import { auth } from "@/lib/auth";
+import { ORDER_STATUSES, STATUS_CANCELLED } from "@/lib/data";
+import { nextOrderStatus } from "@/lib/business";
+import { isStaffRole } from "@/lib/roles";
+import { prisma } from "@/lib/prisma";
+import { sendOrderCompletionNotification } from "@/lib/whatsapp-notifications";
 
-const ALLOWED = ORDER_STATUSES.map((s) => s.key) as readonly string[];
-
+const allowedStatuses = ORDER_STATUSES.map((status) => status.key) as readonly string[];
 const schema = z.object({
   status: z.string(),
-  note: z.string().optional(),
+  note: z.string().trim().max(300).optional(),
 });
 
-/**
- * Admin hanya boleh MENJURU satu langkah ke depan.
- * Tidak boleh mundur, tidak boleh melompat - supaya riwayat tahapan tidak bisa dimanipulasi.
- */
-export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function PATCH(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   const session = await auth();
   const role = (session?.user as { role?: string } | undefined)?.role;
   if (!session?.user || !isStaffRole(role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: session?.user ? 403 : 401 });
   }
 
+  let data: z.infer<typeof schema>;
   try {
-    const { id } = await params;
-    const body = await req.json();
-    const data = schema.parse(body);
-
-    if (!ALLOWED.includes(data.status)) {
-      return NextResponse.json(
-        { error: `Status tidak dikenal. Pilihan: ${ALLOWED.join(", ")}.` },
-        { status: 400 }
-      );
+    data = schema.parse(await request.json());
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return NextResponse.json({ error: error.issues[0]?.message ?? "Permintaan tidak valid." }, { status: 400 });
     }
+    return NextResponse.json({ error: "Format permintaan salah." }, { status: 400 });
+  }
 
+  const { id } = await params;
+  if (!allowedStatuses.includes(data.status)) {
+    return NextResponse.json(
+      { error: `Status tidak dikenal. Pilihan: ${allowedStatuses.join(", ")}.` },
+      { status: 400 }
+    );
+  }
+
+  try {
     const current = await prisma.order.findUnique({
       where: { id },
       select: { status: true },
     });
-    if (!current) {
-      return NextResponse.json({ error: "Pesanan tidak ditemukan" }, { status: 404 });
-    }
+    if (!current) return NextResponse.json({ error: "Pesanan tidak ditemukan" }, { status: 404 });
     if (current.status === STATUS_CANCELLED) {
       return NextResponse.json(
         { error: "Pesanan dibatalkan, statusnya tidak bisa diubah." },
@@ -49,38 +54,50 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       );
     }
 
-    const from = ALLOWED.indexOf(current.status);
-    const to = ALLOWED.indexOf(data.status);
-
-    if (from < 0) {
-      return NextResponse.json({ error: "Status pesanan tidak dikenal." }, { status: 400 });
-    }
-    if (to === from) {
+    const transition = nextOrderStatus(allowedStatuses, current.status, data.status);
+    if (!transition.valid) {
+      if (transition.reason === "same") {
+        return NextResponse.json({ error: "Pesanan sudah berada di tahap itu." }, { status: 400 });
+      }
+      if (transition.reason === "backward") {
+        return NextResponse.json({ error: "Status tidak bisa mundur." }, { status: 400 });
+      }
+      const nextLabel = ORDER_STATUSES[allowedStatuses.indexOf(current.status) + 1]?.label ?? "tahap berikutnya";
       return NextResponse.json(
-        { error: "Pesanan sudah berada di tahap itu." },
+        { error: `Hanya boleh maju satu langkah, yaitu ${nextLabel}.` },
         { status: 400 }
       );
     }
-    if (to !== from + 1) {
-      const nextLabel = ORDER_STATUSES[from + 1]?.label ?? "tahap berikutnya";
-      const hint =
-        to < from
-          ? "Status tidak bisa mundur."
-          : `Hanya boleh maju satu langkah, yaitu ${nextLabel}.`;
-      return NextResponse.json({ error: hint }, { status: 400 });
-    }
 
-    const order = await prisma.order.update({
-      where: { id },
-      data: {
-        status: data.status,
-        statusLogs: { create: { status: data.status, note: data.note || "" } },
-      },
-      include: { statusLogs: { orderBy: { createdAt: "asc" } } },
+    const result = await prisma.$transaction(async (transaction) => {
+      const changed = await transaction.order.updateMany({
+        where: { id, status: current.status },
+        data: { status: data.status },
+      });
+      if (changed.count !== 1) return null;
+
+      await transaction.orderStatusLog.create({
+        data: { orderId: id, status: data.status, note: data.note ?? "" },
+      });
+      return transaction.order.findUnique({
+        where: { id },
+        include: { statusLogs: { orderBy: { createdAt: "asc" } } },
+      });
     });
 
-    return NextResponse.json(order);
-  } catch {
-    return NextResponse.json({ error: "Gagal update status" }, { status: 400 });
+    if (!result) {
+      return NextResponse.json({ error: "Status pesanan berubah. Muat ulang lalu coba lagi." }, { status: 409 });
+    }
+
+    if (data.status === "SELESAI") {
+      const whatsappNotification = await sendOrderCompletionNotification(id);
+      return NextResponse.json({ ...result, whatsappNotification });
+    }
+    return NextResponse.json(result);
+  } catch (error) {
+    console.error("Gagal mengubah status pesanan", error);
+    return NextResponse.json({ error: "Gagal update status" }, { status: 500 });
   }
 }
+
+export const runtime = "nodejs";

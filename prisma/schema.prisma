@@ -24,36 +24,42 @@ model User {
 }
 
 model Order {
-  id           String    @id @default(cuid())
-  userId       String? // null = pesanan tamu atau input manual admin
-  user         User?     @relation(fields: [userId], references: [id])
-  orderNumber  String    @unique
+  id                      String           @id @default(cuid())
+  userId                  String? // null = pesanan tamu atau input manual admin
+  user                    User?            @relation(fields: [userId], references: [id])
+  orderNumber             String           @unique
   // Kunci pencarian pelanggan: isi nomor WhatsApp, format digit saja.
   // Default "" hanya supaya kolom bisa ditambahkan ke tabel yang sudah berisi baris;
   // API selalu mengisi nilai ternormalisasi dan pencarian menolak nilai kosong.
-  whatsapp     String    @default("")
-  service      String // KILOAN | SATUAN
-  washType     String          @default("LAUNDRY") // LAUNDRY | DRY_CLEAN (kolom tarif di struk)
-  status       String          @default("MENUNGGU") // see ORDER_STATUSES in lib/data.ts
-  cancelReason String? // diisi saat pembatalan
-  cancelledAt  DateTime?
-  deliveryType String // PICKUP | DELIVERY
-  pickupAddress String? // isi pelanggan saat antar jemput, boleh diedit manual
-  deliveryFee  Float           @default(0)
-  items        String          @default("[]") // JSON: [{ name, qty, price }]
-  weight       Float?
-  total        Float           @default(0)
-  notes        String?
+  whatsapp                String           @default("")
+  service                 String // KILOAN | SATUAN
+  washType                String           @default("LAUNDRY") // LAUNDRY | DRY_CLEAN (kolom tarif di struk)
+  status                  String           @default("MENUNGGU") // see ORDER_STATUSES in lib/data.ts
+  cancelReason            String? // diisi saat pembatalan
+  cancelledAt             DateTime?
+  deliveryType            String // PICKUP | DELIVERY
+  pickupAddress           String? // isi pelanggan saat antar jemput, boleh diedit manual
+  deliveryFee             Int              @default(0)
+  items                   String           @default("[]") // JSON: [{ name, qty, price }]
+  weight                  Float?
+  total                   Int              @default(0)
+  notes                   String?
   // Nama pelanggan untuk pesanan manual / pesanan tamu. Kalau nomor terdaftar,
   // nama bisa diambil dari User dan disimpan di sini.
-  customerName String?
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
-  statusLogs   OrderStatusLog[]
-  statusPembayaran String   @default("BELUM_LUNAS") // BELUM_LUNAS | LUNAS | DP
-  metodePembayaran String?  // CASH | QRIS
-  dibayarPada      DateTime?
-  review       Review?
+  customerName            String?
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+  statusLogs              OrderStatusLog[]
+  paymentEvents           PaymentEvent[]
+  statusPembayaran        String           @default("BELUM_LUNAS") // BELUM_LUNAS | LUNAS | DP
+  refundedAmount          Int              @default(0)
+  metodePembayaran        String? // CASH | QRIS
+  dibayarPada             DateTime?
+  waNotificationSentAt    DateTime?
+  waNotificationLastError String?
+  waNotificationAttempts  Int              @default(0)
+  waNotificationLockAt    DateTime?
+  review                  Review?
 
   @@index([whatsapp])
   @@index([userId])
@@ -66,6 +72,29 @@ model Contact {
   phone     String   @id
   name      String
   updatedAt DateTime @updatedAt
+}
+
+model PhoneLookupConsent {
+  phone       String   @id
+  adminUserId String
+  consentAt   DateTime @default(now())
+}
+
+model PaymentEvent {
+  id                String   @id @default(cuid())
+  orderId           String
+  order             Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  transactionId     String
+  transactionStatus String
+  eventKey          String   @unique
+  grossAmount       Int
+  refundAmount      Int?
+  fraudStatus       String?
+  paymentType       String?
+  receivedAt        DateTime @default(now())
+
+  @@unique([transactionId, transactionStatus])
+  @@index([orderId, receivedAt])
 }
 
 // Satu ulasan per pesanan, hanya bisa dibuat setelah status SELESAI.
@@ -95,7 +124,7 @@ model OrderStatusLog {
 model Expense {
   id          String   @id @default(cuid())
   description String
-  amount      Float
+  amount      Int
   category    String   @default("OPERASIONAL") // OPERASIONAL|BAHAN|GAJI|LAINNYA
   date        DateTime @default(now())
 }

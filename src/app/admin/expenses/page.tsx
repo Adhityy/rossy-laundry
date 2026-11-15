@@ -17,6 +17,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { currentJakartaDateInput } from "@/lib/business";
 
 type Expense = {
   id: string;
@@ -49,7 +50,7 @@ export default function ExpensesPage() {
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState("OPERASIONAL");
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => currentJakartaDateInput());
 
   const loadExpenses = useCallback(async () => {
     const response = await fetch("/api/admin/expenses");
@@ -92,7 +93,7 @@ export default function ExpensesPage() {
       setDescription("");
       setAmount("");
       setCategory("OPERASIONAL");
-      setDate(new Date().toISOString().slice(0, 10));
+      setDate(currentJakartaDateInput());
       toast.success("Pengeluaran dicatat");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Tidak bisa terhubung ke server");

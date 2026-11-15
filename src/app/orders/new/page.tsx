@@ -59,6 +59,8 @@ export default function NewOrderPage() {
   const [whatsapp, setWhatsapp] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [nameHint, setNameHint] = useState<string | null>(null);
+  const [externalLookupConsent, setExternalLookupConsent] = useState(false);
+  const [canDeleteLookupRecord, setCanDeleteLookupRecord] = useState(false);
   const [notes, setNotes] = useState("");
   const [prices, setPrices] = useState<PriceItem[]>([]);
   const [pricesLoading, setPricesLoading] = useState(true);
@@ -91,24 +93,43 @@ export default function NewOrderPage() {
     }
     let alive = true;
     const t = window.setTimeout(() => {
-      fetch(`/api/customers/lookup?phone=${encodeURIComponent(whatsapp)}`)
+      fetch(`/api/customers/lookup?phone=${encodeURIComponent(whatsapp)}&externalConsent=${externalLookupConsent ? "1" : "0"}`)
         .then((r) => (r.ok ? r.json() : { found: false }))
         .then((d: { found?: boolean; name?: string; source?: string; detail?: string | null }) => {
           if (!alive) return;
+          setCanDeleteLookupRecord(d.source === "catatan" || d.source === "osint");
           if (d.found && d.name) {
             const asal = d.source === "catatan" ? ", dari catatan sebelumnya" : d.source === "osint" ? ", lewat OSINT" : "";
             setNameHint(`Ditemukan: ${d.name}${asal}`);
             setCustomerName((prev) => prev || d.name || "");
           } else {
             setNameHint(
-              d.detail ? `Belum ketemu (${d.detail}). Isi nama pelanggan di bawah.` : "Belum ketemu di catatan maupun OSINT. Isi nama pelanggan di bawah."
+              d.detail === "pencarian eksternal belum disetujui"
+                ? "Belum ditemukan di data lokal. Pencarian eksternal hanya dilakukan setelah persetujuan."
+                : d.detail
+                  ? `Belum ketemu (${d.detail}). Isi nama pelanggan di bawah.`
+                  : "Belum ketemu di data lokal maupun pencarian eksternal. Isi nama pelanggan di bawah."
             );
           }
         })
         .catch(() => { if (alive) setNameHint(null); });
     }, 450);
     return () => { alive = false; window.clearTimeout(t); };
-  }, [manual, whatsapp]);
+  }, [externalLookupConsent, manual, whatsapp]);
+
+  async function forgetLookupRecord() {
+    const response = await fetch(`/api/customers/lookup?phone=${encodeURIComponent(whatsapp)}`, {
+      method: "DELETE",
+    });
+    if (!response.ok) {
+      const data = (await response.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(data?.error || "Catatan pelanggan gagal dihapus.");
+    }
+    setCanDeleteLookupRecord(false);
+    setNameHint(null);
+    setCustomerName("");
+    setExternalLookupConsent(false);
+  }
 
   useEffect(() => {
     let alive = true;
@@ -402,6 +423,20 @@ export default function NewOrderPage() {
                   {nameHint}
                 </p>
               )}
+              {canDeleteLookupRecord && (
+                <button
+                  type="button"
+                  className="text-xs text-destructive underline underline-offset-2"
+                  onClick={() => {
+                    forgetLookupRecord().then(
+                      () => setNameHint("Catatan nama dan persetujuan pencarian eksternal telah dihapus."),
+                      (error: unknown) => setNameHint(error instanceof Error ? error.message : "Catatan gagal dihapus.")
+                    );
+                  }}
+                >
+                  Hapus catatan nama dan persetujuan pencarian
+                </button>
+              )}
             </div>
           )}
 
@@ -424,6 +459,21 @@ export default function NewOrderPage() {
                   ? "Terisi otomatis dari profil, boleh diganti."
                     : "Wajib diisi untuk menghubungi Anda terkait pesanan."}
             </p>
+            {manual && (
+              <label className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={externalLookupConsent}
+                  onChange={(event) => setExternalLookupConsent(event.target.checked)}
+                  className="mt-0.5 accent-primary"
+                />
+                <span>
+                  Pelanggan menyetujui pencarian nama nomor ini melalui layanan pihak ketiga
+                  (Truecaller). Nomor akan dikirim ke layanan tersebut; jika tidak dicentang,
+                  pencarian hanya memakai data lokal.
+                </span>
+              </label>
+            )}
           </div>
         </CardContent>
       </Card>

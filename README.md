@@ -28,7 +28,8 @@ Sistem manajemen laundry: situs publik, pemesanan pelanggan, dan panel admin.
 9. **Profil** — foto profil (di-resize 160×160 di browser), nama, alamat, nomor WhatsApp,
    dan ganti password dengan konfirmasi password sekarang
 10. **Laporan** — grafik pendapatan per bulan, laba/rugi, diagram pengeluaran per kategori
-11. **Notifikasi WhatsApp** — tombol kontak langsung ke WhatsApp (integrasi kirim otomatis belum ada)
+11. **Pembayaran** — token Midtrans dibuat dari nilai pesanan di database, webhook diverifikasi dan dicatat secara idempoten; refund tercatat dan mengurangi pendapatan bersih
+12. **Notifikasi WhatsApp** — pesan otomatis dikirim melalui bot Baileys saat status pesanan menjadi **Selesai**; kegagalan tercatat dan admin dapat mencoba kirim ulang
 
 Cakupan layanan (ditampilkan di dashboard admin): `SERVICE_AREA` di `src/lib/data.ts`.
 
@@ -44,13 +45,12 @@ Cakupan layanan (ditampilkan di dashboard admin): `SERVICE_AREA` di `src/lib/dat
 
 ## Setup
 
-`.env` butuh empat variabel:
+Salin `.env.example` menjadi `.env`, lalu isi koneksi database dan secret. Buat
+`NEXTAUTH_SECRET` acak dengan Node.js.
 
-```bash
-DATABASE_URL="postgresql://..."   # pooled    - query runtime
-DIRECT_URL="postgresql://..."     # unpooled  - prisma db push
-NEXTAUTH_SECRET=*** rand -base64 32)"
-NEXTAUTH_URL="http://localhost:3000"
+```powershell
+Copy-Item .env.example .env
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 ```
 
 Kalau pakai Vercel + Neon: `vercel env pull` menarik semuanya otomatis.
@@ -62,14 +62,77 @@ npm install
 # 2. Buat tabel
 npm run db:push
 
-# 3. Data awal (admin@rossy.com / admin123, customer@rossy.com / customer123)
+# 3. Isi SEED_OWNER_EMAIL, SEED_OWNER_NAME, dan SEED_OWNER_PASSWORD di .env
+#    sebelum menjalankan seed; password minimal 12 karakter.
 npm run db:seed
 
 # 4. Jalankan
 npm run dev
 ```
 
+`npm run db:push` menerapkan perubahan schema Prisma ke database aktif. Untuk
+deployment terkelola, tinjau dan terapkan berkas migration di
+`prisma/migrations/` melalui alur migration yang digunakan lingkungan tersebut.
+Migration keuangan mengubah total dan pengeluaran lama menjadi Rupiah bulat
+(pembulatan ke Rupiah terdekat); cadangkan database sebelum menerapkannya.
+Seed hanya membuat atau memperbarui akun Owner dari environment, tidak lagi
+membuat akun demo. Rotasi password dan nonaktifkan akun demo lama yang pernah
+dibuat oleh versi seed sebelumnya; seed tidak mengubah password akun yang sudah ada.
+
+Tes unit alur bisnis:
+
+```bash
+npm test
+```
+
 Buka http://localhost:3000
+
+### Bot WhatsApp
+
+Bot berjalan sebagai proses Node.js terpisah dari Next.js. Atur token yang sama di
+terminal bot dan terminal aplikasi, lalu jalankan keduanya:
+
+```powershell
+# Terminal 1: proses bot (tetap hidup selama notifikasi dibutuhkan)
+$env:WA_BOT_TOKEN = "token-rahasia-pilihan-anda"
+npm run bot:wa
+
+# Terminal 2: aplikasi Next.js
+$env:WA_BOT_TOKEN = "token-rahasia-pilihan-anda"
+npm run dev
+```
+
+Pindai QR pertama kali lewat **WhatsApp > Perangkat tertaut > Tautkan perangkat**.
+Sesi tersimpan di `.baileys-auth/` dan jangan dibagikan atau dimasukkan ke Git.
+Secara default aplikasi menghubungi bot di `http://127.0.0.1:3001`; ubah
+`WA_BOT_URL` jika bot berada di host lain yang dapat dijangkau aplikasi. Bot
+mengikat endpoint hanya ke localhost, jadi untuk host terpisah perlu jaringan
+privat/proxy yang aman dan pengaturan bind yang sesuai.
+
+Bot Baileys tidak berjalan sebagai proses persisten di Vercel. Untuk deploy,
+jalankan bot pada VPS/host Node.js yang selalu aktif dan simpan `.baileys-auth/`
+di disk persisten. Letakkan reverse proxy HTTPS di host bot (misalnya Caddy)
+yang meneruskan hanya endpoint `/send` ke `127.0.0.1:3001`, lalu isi
+`WA_BOT_URL` dan `WA_BOT_TOKEN` di pengaturan environment Vercel. Jangan
+membuka endpoint bot melalui HTTP publik. Vercel tetap memanggil bot dari route
+status pesanan; hanya proses Baileys yang berada di luar Vercel.
+
+Saat status diubah menjadi **Selesai**, pelanggan menerima pesan pada nomor WhatsApp
+pesanannya beserta ringkasan struk teks. Jika bot tidak aktif atau pengiriman gagal,
+status pesanan tetap selesai; kegagalan dicatat dan admin dapat mengirim ulang dari
+dashboard. Pengiriman retry bersifat best-effort: kegagalan proses tepat saat provider
+telah menerima pesan dapat menyebabkan duplikat pada retry. Gunakan notifikasi hanya
+untuk pelanggan yang setuju dihubungi melalui WhatsApp.
+
+Webhook pembayaran mencatat setiap status transaksi; refund penuh dan sebagian
+mengubah status pembayaran dan mengurangi pendapatan bersih di laporan. Pengembalian
+dana tetap dilakukan di dashboard Midtrans; aplikasi hanya merekonsiliasi notifikasi
+refund dari provider.
+
+Pencarian nama nomor melalui Truecaller hanya berjalan dari form pesanan manual setelah
+staf mengonfirmasi persetujuan pelanggan. Nomor dikirim ke pihak ketiga dan persetujuan
+dicatat. Staf dapat menghapus catatan nama dan persetujuannya dari form; riwayat pesanan
+tetap dipertahankan sebagai catatan transaksi.
 
 ## Struktur
 

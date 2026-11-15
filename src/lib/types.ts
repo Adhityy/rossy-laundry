@@ -21,8 +21,12 @@ export type Order = {
   service: string; // KILOAN | SATUAN
   washType: "LAUNDRY" | "DRY_CLEAN";
   status: string; // see ORDER_STATUSES, or DIBATALKAN
-  statusPembayaran?: "BELUM_LUNAS" | "LUNAS" | "DP";
+  statusPembayaran?: "BELUM_LUNAS" | "LUNAS" | "DP" | "REFUND_SEBAGIAN" | "DIKEMBALIKAN";
+  refundedAmount?: number;
   metodePembayaran?: string | null;
+  waNotificationSentAt?: string | null;
+  waNotificationLastError?: string | null;
+  waNotificationAttempts?: number;
   cancelReason?: string | null;
   cancelledAt?: string | null;
   deliveryType: "PICKUP" | "DELIVERY";

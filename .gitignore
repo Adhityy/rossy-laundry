@@ -5,6 +5,8 @@ node_modules
 *.db-journal
 .vercel
 .env*
+!.env.example
+.baileys-auth/
 
 # build artifacts
 *.tsbuildinfo
