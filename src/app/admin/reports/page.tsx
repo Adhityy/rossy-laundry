@@ -165,6 +165,17 @@ export default function ReportsPage() {
     });
   }, [expenses, months, selectedYear]);
 
+  const pengeluaranPerKategoriPeriode = useMemo(
+    () =>
+      EXPENSE_CATEGORIES.map(({ value, label }) => ({
+        category: label,
+        amount: periodExpenses
+          .filter((expense) => expense.category === value)
+          .reduce((sum, expense) => sum + expense.amount, 0),
+      })),
+    [periodExpenses]
+  );
+
   const totalPendapatanPeriode = periodIncomeOrders.reduce(
     (sum, order) => sum + order.total - (order.refundedAmount ?? 0),
     0
@@ -279,6 +290,12 @@ export default function ReportsPage() {
         summarySheet.getCell(valueCell).alignment = { vertical: "middle" };
         summarySheet.getCell(valueCell).fill = { type: "pattern", pattern: "solid", fgColor: { argb: fill } };
       }
+      summarySheet.getCell("C7").font = {
+        name: "Aptos Display",
+        size: 18,
+        bold: true,
+        color: { argb: labaRugi >= 0 ? "FF166534" : "FF991B1B" },
+      };
       summarySheet.getRow(4).height = 24;
       summarySheet.getRow(5).height = 38;
       summarySheet.getRow(6).height = 10;
@@ -311,6 +328,45 @@ export default function ReportsPage() {
         margins: { left: 0.5, right: 0.5, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 },
       };
 
+      const profitLossSheet = workbook.addWorksheet("Laba Rugi");
+      profitLossSheet.columns = [
+        { header: "Keterangan", key: "description", width: 38 },
+        { header: "Jumlah", key: "amount", width: 24, style: { numFmt: currencyFormat } },
+      ];
+      addTableHeading(
+        profitLossSheet,
+        "LAPORAN LABA / RUGI",
+        `Rossy Laundry  •  Periode ${periodLabel}`,
+        ["Keterangan", "Jumlah"]
+      );
+      profitLossSheet.addRow({ description: "Pendapatan bersih", amount: totalPendapatanPeriode });
+      profitLossSheet.addRow({ description: "", amount: null });
+      pengeluaranPerKategoriPeriode.forEach(({ category, amount }) => {
+        profitLossSheet.addRow({ description: `Pengeluaran - ${category}`, amount });
+      });
+      profitLossSheet.addRow({ description: "", amount: null });
+      profitLossSheet.addRow({ description: "Total pengeluaran", amount: totalPengeluaranPeriode });
+      profitLossSheet.addRow({ description: "LABA / RUGI", amount: labaRugi });
+
+      const profitLossTotalRow = profitLossSheet.rowCount;
+      profitLossSheet.getRow(profitLossTotalRow - 1).font = { name: "Aptos", size: 11, bold: true };
+      profitLossSheet.getRow(profitLossTotalRow - 1).fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: colors.paleRed },
+      };
+      profitLossSheet.getRow(profitLossTotalRow).font = {
+        name: "Aptos",
+        size: 12,
+        bold: true,
+        color: { argb: labaRugi >= 0 ? "FF166534" : "FF991B1B" },
+      };
+      profitLossSheet.getRow(profitLossTotalRow).fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: labaRugi >= 0 ? colors.paleGreen : colors.paleRed },
+      };
+
       const trendSheet = workbook.addWorksheet("Tren");
       trendSheet.columns = [
         { header: "Periode", key: "period", width: 20 },
@@ -341,10 +397,19 @@ export default function ReportsPage() {
       addTableHeading(
         categorySheet,
         "Pengeluaran per kategori",
-        `Rincian pengeluaran bulanan berdasarkan kategori • ${selectedYear}`,
+        `Rincian pengeluaran berdasarkan kategori • ${periodLabel}`,
         ["Bulan", ...EXPENSE_CATEGORIES.map(({ label }) => label.split(" (")[0])]
       );
-      pengeluaranPerKategoriPerBulan.forEach((row) => {
+      const categoryRows: Array<Record<string, string | number>> = periodType === "year"
+        ? pengeluaranPerKategoriPerBulan
+        : [{
+            label: months[selectedMonth].label.slice(0, 3),
+            BAHAN: pengeluaranPerKategoriPeriode.find((row) => row.category.startsWith("Bahan"))?.amount ?? 0,
+            GAJI: pengeluaranPerKategoriPeriode.find((row) => row.category.startsWith("Gaji"))?.amount ?? 0,
+            OPERASIONAL: pengeluaranPerKategoriPeriode.find((row) => row.category.startsWith("Operasional"))?.amount ?? 0,
+            LAINNYA: pengeluaranPerKategoriPeriode.find((row) => row.category.startsWith("Lainnya"))?.amount ?? 0,
+          }];
+      categoryRows.forEach((row) => {
         categorySheet.addRow({
           month: row.label,
           ...Object.fromEntries(EXPENSE_CATEGORIES.map(({ value }) => [value, row[value]])),
@@ -359,7 +424,9 @@ export default function ReportsPage() {
         { header: "Jumlah", key: "amount", width: 22, style: { numFmt: currencyFormat } },
       ];
       addTableHeading(expenseSheet, "Riwayat pengeluaran", `Seluruh transaksi pengeluaran • laporan ${periodLabel}`, ["Tanggal", "Deskripsi", "Kategori", "Jumlah"]);
-      periodExpenses.forEach((expense) =>
+      [...periodExpenses]
+        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+        .forEach((expense) =>
         expenseSheet.addRow({
           date: jakartaDateAsUtc(expense.date),
           description: expense.description,
@@ -368,6 +435,14 @@ export default function ReportsPage() {
         })
       );
       expenseSheet.getColumn("date").numFmt = "dd mmmm yyyy";
+      expenseSheet.addRow({ date: null, description: "TOTAL PENGELUARAN", category: "", amount: totalPengeluaranPeriode });
+      const expenseTotalRow = expenseSheet.rowCount;
+      expenseSheet.getRow(expenseTotalRow).font = { name: "Aptos", size: 11, bold: true };
+      expenseSheet.getRow(expenseTotalRow).fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: colors.paleRed },
+      };
 
       const incomeSheet = workbook.addWorksheet("Pendapatan pesanan");
       incomeSheet.columns = [
@@ -391,7 +466,7 @@ export default function ReportsPage() {
       );
       incomeSheet.getColumn("date").numFmt = "dd mmmm yyyy";
 
-      [trendSheet, categorySheet, expenseSheet, incomeSheet].forEach((sheet) => {
+      [trendSheet, profitLossSheet, categorySheet, expenseSheet, incomeSheet].forEach((sheet) => {
         sheet.eachRow((row, rowNumber) => {
           if (rowNumber > 4) {
             row.height = 22;
