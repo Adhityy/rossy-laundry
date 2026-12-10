@@ -106,9 +106,35 @@ export default function TrackingPage() {
 
       // @ts-ignore
       window.snap.pay(data.token, {
-        onSuccess: function (result: any) {
-          toast.success("Pembayaran Berhasil!");
-          setTimeout(() => window.location.reload(), 1500);
+        onSuccess: async function (result: { order_id?: string }) {
+          try {
+            const verification = await fetch("/api/payment/verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                orderNumber: order.orderNumber,
+                midtransOrderId: result.order_id,
+              }),
+            });
+            const resultData = (await verification.json()) as {
+              error?: string;
+              paymentStatus?: string | null;
+            };
+            if (!verification.ok) throw new Error(resultData.error || "Status pembayaran belum terverifikasi.");
+            if (resultData.paymentStatus === "LUNAS") {
+              toast.success("Pembayaran berhasil dan status sudah diperbarui.");
+            } else {
+              toast.info("Pembayaran diterima Midtrans. Status sedang menunggu konfirmasi.");
+            }
+          } catch (error) {
+            toast.warning(
+              error instanceof Error
+                ? `Pembayaran berhasil, tetapi status belum tersinkron: ${error.message}`
+                : "Pembayaran berhasil, tetapi status belum tersinkron."
+            );
+          } finally {
+            setTimeout(() => window.location.reload(), 1500);
+          }
         },
         onPending: function (result: any) {
           toast.info("Menunggu pembayaran diselesaikan.");

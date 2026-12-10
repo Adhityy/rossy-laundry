@@ -29,7 +29,7 @@ export function ContactCta() {
         sizes="100vw"
         className="object-cover"
       />
-      <div className="absolute inset-0 bg-zinc-950/80" />
+      <div className="absolute inset-0 bg-gradient-to-r from-blue-950/90 via-blue-900/85 to-slate-900/85" />
 
       <motion.div
         {...reveal}
@@ -39,14 +39,14 @@ export function ContactCta() {
           <h2 className="text-3xl font-semibold leading-tight tracking-tight text-white sm:text-4xl">
             Antar bajunya, sisanya kami yang urus.
           </h2>
-          <p className="mt-4 text-base leading-relaxed text-zinc-300">
+          <p className="mt-4 text-base leading-relaxed text-blue-100/90">
             Tanya dulu lewat WhatsApp kalau ada yang belum jelas, atau langsung buat
             pesanan sekarang.
           </p>
         </div>
 
         <div className="flex flex-wrap gap-3">
-          <Button asChild size="lg">
+          <Button asChild size="lg" className="bg-white text-blue-700 hover:bg-blue-50">
             <Link href="/orders/new">
               Buat Pesanan <ArrowRight size={16} strokeWidth={2} />
             </Link>

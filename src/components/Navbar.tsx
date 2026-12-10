@@ -55,10 +55,10 @@ export function Navbar() {
 
   const linkClass = (active: boolean) =>
     [
-      "rounded-md px-3 py-2 text-sm font-medium transition-colors",
+      "rounded-lg px-3 py-2 text-sm font-medium transition-colors",
       active
-        ? "bg-accent text-foreground"
-        : "text-muted-foreground hover:bg-accent hover:text-foreground",
+        ? "bg-accent text-accent-foreground"
+        : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
     ].join(" ");
 
   const isActive = (href: string) => {
@@ -72,7 +72,7 @@ export function Navbar() {
       <div className="flex h-16 w-full items-center justify-between gap-4 px-4 sm:px-6 lg:px-10">
         {/* Logo — selalu di kiri */}
         <Link href="/" className="flex shrink-0 items-center gap-2.5">
-          <span className="grid size-8 place-items-center rounded-md bg-primary text-primary-foreground">
+          <span className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-blue-600 to-sky-500 text-white shadow-sm shadow-blue-500/25">
             <Shirt size={16} strokeWidth={2} />
           </span>
           <span className="text-[15px] font-semibold tracking-tight">Rossy Laundry</span>

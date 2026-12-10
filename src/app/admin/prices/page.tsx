@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Plus, Save, Trash2, Info } from "lucide-react";
+import { Plus, Save, Trash2, Info, ArrowLeft } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -209,14 +210,19 @@ export default function AdminPricesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5 px-4 py-12 sm:px-6">
+    <div className="mx-auto max-w-5xl space-y-5 px-4 py-10 sm:px-6">
+      <div>
+        <Button asChild variant="ghost" size="sm" className="-ml-2 text-muted-foreground">
+          <Link href="/admin">
+            <ArrowLeft size={16} /> Kembali ke Pesanan
+          </Link>
+        </Button>
+      </div>
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight">Daftar harga</h1>
-          <p className="mt-2 max-w-[60ch] text-sm leading-relaxed text-muted-foreground">
-            {items.length} item · {items.filter((i) => !i.active).length} nonaktif ·{" "}
-            {items.filter((i) => i.laundryPrice === null && i.dryCleanPrice === null).length} tanpa
-            tarif
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Atur Daftar Harga</h1>
+          <p className="mt-1.5 max-w-[60ch] text-sm leading-relaxed text-muted-foreground">
+            Ubah angka harga di bawah, lalu tekan tombol biru <strong>Simpan Perubahan</strong> di kanan.
           </p>
         </div>
         <Button size="lg" onClick={save} disabled={saving || changed.length === 0}>

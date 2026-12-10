@@ -17,7 +17,7 @@ export function Footer() {
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <Link href="/" className="flex items-center gap-2.5">
-              <span className="grid size-8 place-items-center rounded-md bg-primary text-primary-foreground">
+              <span className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-blue-600 to-sky-500 text-white shadow-sm shadow-blue-500/25">
                 <Shirt size={16} strokeWidth={2} />
               </span>
               <span className="text-[15px] font-semibold tracking-tight">Rossy Laundry</span>

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash } from "node:crypto";
+import { isValidMidtransSignature } from "./midtrans";
 import {
   belongsToPeriod,
   jakartaDateParts,
@@ -49,4 +51,18 @@ test("payment methods shown to customers match the selected Midtrans channel", (
   assert.equal(paymentMethodForMidtrans("qris"), "QRIS");
   assert.equal(paymentMethodForMidtrans("bank_transfer"), "Transfer bank");
   assert.equal(paymentMethodForMidtrans(), "Online");
+});
+
+test("Midtrans webhook signatures preserve the exact gross_amount string", () => {
+  const orderId = "RL-261123-9785-1795452123456";
+  const statusCode = "200";
+  const grossAmount = "21000.00";
+  const serverKey = "test-server-key";
+  const signature = createHash("sha512")
+    .update(`${orderId}${statusCode}${grossAmount}${serverKey}`)
+    .digest("hex");
+
+  assert.equal(isValidMidtransSignature(orderId, statusCode, grossAmount, signature, serverKey), true);
+  assert.equal(isValidMidtransSignature(orderId, statusCode, "21000", signature, serverKey), false);
+  assert.equal(isValidMidtransSignature(orderId, statusCode, grossAmount, "invalid", serverKey), false);
 });

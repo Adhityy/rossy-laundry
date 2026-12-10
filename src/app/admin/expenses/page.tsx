@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -128,11 +129,18 @@ export default function ExpensesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 px-4 py-12 sm:px-6">
+    <div className="mx-auto max-w-6xl space-y-5 px-4 py-10 sm:px-6">
+      <div>
+        <Button asChild variant="ghost" size="sm" className="-ml-2 text-muted-foreground">
+          <Link href="/admin">
+            <ArrowLeft size={16} /> Kembali ke Pesanan
+          </Link>
+        </Button>
+      </div>
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Pengeluaran</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Catat dan kelola riwayat pengeluaran usaha.
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Catat Pengeluaran</h1>
+        <p className="mt-1.5 text-sm text-muted-foreground">
+          Catat belanja deterjen, pewangi, listrik, air, atau gaji karyawan di sini.
         </p>
       </header>
 

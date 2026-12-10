@@ -84,7 +84,12 @@ export function ServicesSection() {
         transition={{ duration: 0.6 }}
         className="max-w-[62ch]"
       >
-        <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">Layanan kami</h2>
+        <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+          Layanan Kami
+        </p>
+        <h2 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
+          Pilihan cuci sesuai kebutuhan Anda
+        </h2>
         <p className="mt-4 text-base leading-relaxed text-muted-foreground">
           Enam layanan, satu harga terbuka. Pilih yang cocok dengan jenis cucian Anda.
         </p>
@@ -102,8 +107,8 @@ export function ServicesSection() {
             key={s.title}
             variants={reduce ? {} : itemVariants}
             className={
-              "group overflow-hidden rounded-xl border bg-card " +
-              (("tint" in s) ? "border-primary/20 bg-primary/5" : "border-border")
+              "group overflow-hidden rounded-2xl border bg-card transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg hover:shadow-blue-500/10 " +
+              (("tint" in s) ? "border-primary/30 bg-accent/50" : "border-border")
             }
           >
             <div className="relative aspect-[16/9] overflow-hidden bg-muted">
@@ -116,8 +121,8 @@ export function ServicesSection() {
               />
             </div>
             <div className="p-5">
-              <span className={`grid size-9 place-items-center rounded-md ${("tint" in s) ? "bg-primary text-primary-foreground" : "bg-accent text-foreground"}`}>
-                <s.icon size={17} strokeWidth={1.75} />
+              <span className={`grid size-10 place-items-center rounded-xl ${("tint" in s) ? "bg-primary text-primary-foreground shadow-sm shadow-primary/25" : "bg-accent text-primary"}`}>
+                <s.icon size={18} strokeWidth={1.85} />
               </span>
               <h3 className="mt-3 text-lg font-semibold">{s.title}</h3>
               <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{s.desc}</p>

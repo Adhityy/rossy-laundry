@@ -1,4 +1,5 @@
 import { Hero } from "@/components/Hero";
+import { HowItWorks } from "@/components/HowItWorks";
 import { ServicesSection } from "@/components/ServicesSection";
 import { ServiceArea } from "@/components/ServiceArea";
 import { Features } from "@/components/Features";
@@ -13,6 +14,7 @@ export default function HomePage() {
   return (
     <>
       <Hero />
+      <HowItWorks />
       <ServicesSection />
       <ServiceArea />
       <Features />
