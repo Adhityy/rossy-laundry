@@ -109,7 +109,7 @@ export default function AdminDashboard() {
 
   async function handleTandaiLunas(orderId: string) {
     if (!window.confirm("Tandai pesanan ini sebagai LUNAS (Cash)?")) return;
-    
+
     setPayingId(orderId);
     try {
       const res = await fetch(`/api/orders/${orderId}`, {
@@ -372,7 +372,7 @@ export default function AdminDashboard() {
                         <div className="mt-1 truncate text-xs text-muted-foreground">Jemput: {o.pickupAddress}</div>
                       )}
                       <div className="mt-1 text-xs text-muted-foreground">{formatDateTime(o.createdAt)}</div>
-                      
+
                       <div className="mt-3 flex flex-col gap-2.5 items-stretch">
                         {nextOf(o.status) ? (
                           <Button
@@ -388,7 +388,7 @@ export default function AdminDashboard() {
                             <StatusBadge status={o.status} />
                           </div>
                         )}
-                        
+
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           {o.statusPembayaran === "DIKEMBALIKAN" || o.statusPembayaran === "REFUND_SEBAGIAN" ? (
                             <span className="inline-flex items-center rounded-lg bg-purple-100 px-3 py-1.5 text-xs font-medium text-purple-700">
@@ -399,7 +399,7 @@ export default function AdminDashboard() {
                               <CheckCircle2 size={14} /> Lunas ({o.metodePembayaran || "QRIS"})
                             </span>
                           ) : (
-                            <button 
+                            <button
                               onClick={() => handleTandaiLunas(o.id)}
                               disabled={payingId === o.id}
                               className="inline-flex items-center rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/20 hover:bg-amber-200 transition-colors cursor-pointer"
@@ -485,7 +485,7 @@ export default function AdminDashboard() {
                             ) : (
                               <StatusBadge status={o.status} />
                             )}
-                            
+
                             {o.statusPembayaran === "DIKEMBALIKAN" || o.statusPembayaran === "REFUND_SEBAGIAN" ? (
                               <span className="inline-flex items-center rounded-lg bg-purple-100 px-3 py-1.5 text-xs font-medium text-purple-700">
                                 {o.statusPembayaran === "DIKEMBALIKAN" ? "Dikembalikan" : `Refund ${formatCurrency(o.refundedAmount ?? 0)}`}
@@ -495,7 +495,7 @@ export default function AdminDashboard() {
                                 <CheckCircle2 size={14} /> Lunas ({o.metodePembayaran || "QRIS"})
                               </span>
                             ) : (
-                              <button 
+                              <button
                                 onClick={() => handleTandaiLunas(o.id)}
                                 disabled={payingId === o.id}
                                 className="inline-flex items-center rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/20 hover:bg-amber-200 transition-colors cursor-pointer"
