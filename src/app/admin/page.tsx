@@ -22,6 +22,14 @@ import {
 } from "@/components/ui/table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -37,6 +45,7 @@ function nextOf(status: string) {
 }
 
 const SELESAI_KEY = ORDER_STATUSES.find((s) => s.label === "Selesai")?.key ?? "SELESAI";
+const SIAP_DIAMBIL_KEY = ORDER_STATUSES.find((s) => s.label === "Siap Diambil")?.key ?? "SIAP_DIAMBIL";
 
 type QuickFilter = "ALL" | "IN_PROGRESS" | "UNPAID" | "DONE";
 
@@ -48,6 +57,7 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
+  const [pendingPaymentOrder, setPendingPaymentOrder] = useState<Order | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("ALL");
@@ -89,12 +99,12 @@ export default function AdminDashboard() {
       const result = (await res.json()) as {
         whatsappNotification?: { sent: boolean; error?: string };
       };
-      if (next === "SELESAI") {
+      if (next === SIAP_DIAMBIL_KEY) {
         if (result.whatsappNotification?.sent) {
-          toast.success("Pesanan selesai dan notifikasi WhatsApp terkirim");
+          toast.success("Pesanan siap diambil dan notifikasi WhatsApp terkirim");
         } else {
           toast.warning(
-            `Status selesai, tetapi notifikasi WhatsApp gagal: ${
+            `Status siap diambil, tetapi notifikasi WhatsApp gagal: ${
               result.whatsappNotification?.error || "bot tidak terhubung."
             }`
           );
@@ -108,8 +118,6 @@ export default function AdminDashboard() {
   }
 
   async function handleTandaiLunas(orderId: string) {
-    if (!window.confirm("Tandai pesanan ini sebagai LUNAS (Cash)?")) return;
-
     setPayingId(orderId);
     try {
       const res = await fetch(`/api/orders/${orderId}`, {
@@ -123,6 +131,7 @@ export default function AdminDashboard() {
         setOrders((prev) =>
           prev.map((o) => (o.id === orderId ? { ...o, statusPembayaran: "LUNAS", metodePembayaran: "CASH" } : o))
         );
+        setPendingPaymentOrder(null);
       } else {
         toast.error("Gagal mengubah status");
       }
@@ -400,7 +409,7 @@ export default function AdminDashboard() {
                             </span>
                           ) : (
                             <button
-                              onClick={() => handleTandaiLunas(o.id)}
+                              onClick={() => setPendingPaymentOrder(o)}
                               disabled={payingId === o.id}
                               className="inline-flex items-center rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/20 hover:bg-amber-200 transition-colors cursor-pointer"
                             >
@@ -415,7 +424,7 @@ export default function AdminDashboard() {
                           </Button>
                         </div>
                       </div>
-                      {o.status === SELESAI_KEY && !o.waNotificationSentAt && (
+                      {o.status === SIAP_DIAMBIL_KEY && !o.waNotificationSentAt && (
                         <div className="mt-3 space-y-1 border-t border-border pt-2.5">
                           {o.waNotificationLastError && (
                             <p className="text-xs text-destructive">{o.waNotificationLastError}</p>
@@ -496,7 +505,7 @@ export default function AdminDashboard() {
                               </span>
                             ) : (
                               <button
-                                onClick={() => handleTandaiLunas(o.id)}
+                                onClick={() => setPendingPaymentOrder(o)}
                                 disabled={payingId === o.id}
                                 className="inline-flex items-center rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/20 hover:bg-amber-200 transition-colors cursor-pointer"
                                 title="Klik jika pelanggan sudah bayar tunai"
@@ -509,7 +518,7 @@ export default function AdminDashboard() {
                         <TableCell className="tabular text-right text-sm font-semibold">{formatCurrency(o.total)}</TableCell>
                         <TableCell className="pr-6 text-right">
                           <div className="flex items-center justify-end gap-2">
-                            {o.status === SELESAI_KEY && !o.waNotificationSentAt && (
+                            {o.status === SIAP_DIAMBIL_KEY && !o.waNotificationSentAt && (
                               <Button
                                 size="sm"
                                 variant="outline"
@@ -537,6 +546,70 @@ export default function AdminDashboard() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog
+        open={pendingPaymentOrder !== null}
+        onOpenChange={(open) => {
+          if (!open && payingId !== pendingPaymentOrder?.id) {
+            setPendingPaymentOrder(null);
+          }
+        }}
+      >
+        <DialogContent showCloseButton={payingId !== pendingPaymentOrder?.id}>
+          <DialogHeader>
+            <div className="mb-2 flex size-11 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+              <Wallet size={22} />
+            </div>
+            <DialogTitle>Konfirmasi Pembayaran Tunai</DialogTitle>
+            <DialogDescription>
+              Pastikan pelanggan sudah membayar sebelum menandai pesanan ini sebagai lunas.
+            </DialogDescription>
+          </DialogHeader>
+
+          {pendingPaymentOrder && (
+            <div className="rounded-xl border bg-muted/40 p-4">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Pesanan</p>
+                  <p className="mt-1 font-semibold">{pendingPaymentOrder.orderNumber}</p>
+                  {pendingPaymentOrder.customerName && (
+                    <p className="mt-1 text-sm text-muted-foreground">{pendingPaymentOrder.customerName}</p>
+                  )}
+                </div>
+                <div className="text-right">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Total</p>
+                  <p className="mt-1 font-semibold tabular">{formatCurrency(pendingPaymentOrder.total)}</p>
+                </div>
+              </div>
+              <div className="mt-3 border-t pt-3 text-sm">
+                <span className="text-muted-foreground">Metode pembayaran:</span>{" "}
+                <span className="font-medium">Tunai (Cash)</span>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={payingId === pendingPaymentOrder?.id}
+              onClick={() => setPendingPaymentOrder(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              disabled={payingId === pendingPaymentOrder?.id}
+              onClick={() => {
+                if (pendingPaymentOrder) {
+                  void handleTandaiLunas(pendingPaymentOrder.id);
+                }
+              }}
+            >
+              <CheckCircle2 size={16} />
+              {payingId === pendingPaymentOrder?.id ? "Memproses..." : "Ya, Tandai Lunas"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

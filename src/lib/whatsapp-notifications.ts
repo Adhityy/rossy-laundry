@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { parseItems } from "@/lib/types";
 
-function buildCompletionMessage(order: {
+function buildReadyMessage(order: {
   whatsapp: string;
   orderNumber: string;
   customerName: string | null;
@@ -40,14 +40,14 @@ function buildCompletionMessage(order: {
   const greeting = order.customerName?.trim()
     ? `Halo, Kak ${order.customerName.trim()}! 👋`
     : "Halo, Kak! 👋";
-  const completionMessage = order.deliveryType === "DELIVERY"
-    ? "Cucian Anda sudah selesai diproses. Kami akan menghubungi Anda untuk pengantaran."
-    : "Kabar baik, cucian Anda sudah selesai diproses dan siap diambil di Rossy Laundry. 😊";
+  const readyMessage = order.deliveryType === "DELIVERY"
+    ? "Cucian Anda sudah siap dan akan segera kami antar ke alamat Anda."
+    : "Kabar baik, cucian Anda sudah siap diambil di Rossy Laundry. 😊";
 
   return [
     greeting,
     "",
-    completionMessage,
+    readyMessage,
     "",
     "🧺 *STRUK ROSSY LAUNDRY*",
     `No. pesanan: ${order.orderNumber}`,
@@ -69,12 +69,12 @@ function buildCompletionMessage(order: {
   ].join("\n");
 }
 
-export async function sendOrderCompletionNotification(orderId: string) {
+export async function sendOrderReadyNotification(orderId: string) {
   const now = new Date();
   const claimed = await prisma.order.updateMany({
     where: {
       id: orderId,
-      status: "SELESAI",
+      status: "SIAP_DIAMBIL",
       waNotificationSentAt: null,
       OR: [
         { waNotificationLockAt: null },
@@ -93,7 +93,9 @@ export async function sendOrderCompletionNotification(orderId: string) {
       select: { status: true, waNotificationSentAt: true, waNotificationLockAt: true },
     });
     if (!order) return { sent: false, error: "Pesanan tidak ditemukan." };
-    if (order.status !== "SELESAI") return { sent: false, error: "Notifikasi hanya tersedia untuk pesanan selesai." };
+    if (order.status !== "SIAP_DIAMBIL") {
+      return { sent: false, error: "Notifikasi hanya tersedia untuk pesanan siap diambil." };
+    }
     if (order.waNotificationSentAt) return { sent: true, alreadySent: true };
     return { sent: false, error: "Notifikasi sedang dikirim. Coba lagi beberapa saat." };
   }
@@ -121,7 +123,7 @@ export async function sendOrderCompletionNotification(orderId: string) {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ to: order.whatsapp, text: buildCompletionMessage(order) }),
+      body: JSON.stringify({ to: order.whatsapp, text: buildReadyMessage(order) }),
       signal: AbortSignal.timeout(5000),
     });
 

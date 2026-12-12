@@ -4,34 +4,47 @@ Sistem manajemen laundry: situs publik, pemesanan pelanggan, dan panel admin.
 
 ## Fitur
 
-1. **Login & registrasi** — opsional. Pesanan dan pelacakan bisa jalan tanpa akun
-   (NextAuth v5, credentials + JWT)
-2. **Buat pesanan** — kiloan (per kg) atau satuan (per potong). Tarif per potong diambil
+1. **Login & registrasi** — login wajib untuk membuat pesanan. Pelacakan pesanan tetap
+   dapat dilakukan melalui nomor resi atau WhatsApp (NextAuth v5, credentials + JWT)
+2. **Buat pesanan** — wajib login. Kiloan (per kg) atau satuan (per potong). Tarif per potong diambil
    dari database (`PriceItem`) dan **dihitung ulang di server**, pelanggan pilih jenis
    cucian Laundry / Dry Clean. **Nomor WhatsApp wajib diisi** — itu kunci pelacakan
 3. **Cek pesanan** — `/orders` menampilkan **riwayat langsung** kalau sudah login (tanpa
    pencarian), dan **hanya satu kolom cari** (nomor resi atau nomor WhatsApp) kalau belum
    login. Nomor dinormalkan dulu supaya `0878 8056-8880` dan `6287880568880` cocok.
-   Riwayat memakai `userId` **atau** nomor WhatsApp profil, jadi pesanan yang dibuat saat
-   belum login ikut muncul
+   Pesanan baru terikat akun pengguna, sedangkan pesanan lama tetap dapat dilacak melalui
+   nomor resi atau WhatsApp
 4. **Tracking 4 tahap** — Menunggu → Diproses → Siap Diambil → Selesai, plus riwayat
    status, polling tiap 5 detik
-5. **Pembatalan** — pelanggan boleh membatalkan selama masih **Menunggu**; admin boleh
-   membatalkan kapan pun **dengan alasan wajib**. Status `DIBATALKAN` berdiri di luar
-   tahapan, tidak bisa diubah lagi
-6. **Pesanan manual (admin)** — pelanggan yang antar ke toko diinput admin lewat tombol
+5. **Pembatalan** — pesanan hanya dapat dibatalkan saat status masih **Menunggu**.
+   Setelah masuk tahap **Diproses**, pembatalan tidak dapat dilakukan. Status
+   `DIBATALKAN` berdiri di luar tahapan dan tidak bisa diubah lagi
+6. **Pesanan manual (owner)** — pelanggan yang antar ke toko diinput owner lewat tombol
    *Pesanan manual*: isi nomor WhatsApp pelanggan, sisanya seperti form biasa
-7. **Informasi pelanggan (admin)** — di halaman `/orders/{id}`, admin melihat nama,
+7. **Informasi pelanggan (owner)** — di halaman `/orders/{id}`, owner melihat nama,
    nomor WhatsApp, email, dan alamat akun. Penampil tamu tidak melihat ini
-8. **Kelola harga (admin)** — edit tarif laundry & dry clean inline, sembunyikan item tanpa
+8. **Kelola harga (admin & owner)** — edit tarif laundry & dry clean inline, sembunyikan item tanpa
    menghapus, tambah dan hapus item, satu tombol simpan untuk semua perubahan
 9. **Profil** — foto profil (di-resize 160×160 di browser), nama, alamat, nomor WhatsApp,
    dan ganti password dengan konfirmasi password sekarang
-10. **Laporan** — grafik pendapatan per bulan, laba/rugi, diagram pengeluaran per kategori
+10. **Laporan keuangan (owner)** — grafik pendapatan per bulan, laba/rugi, dan diagram
+   pengeluaran per kategori
 11. **Pembayaran** — token Midtrans dibuat dari nilai pesanan di database, webhook diverifikasi dan dicatat secara idempoten; refund tercatat dan mengurangi pendapatan bersih
-12. **Notifikasi WhatsApp** — pesan otomatis dikirim melalui bot Baileys saat status pesanan menjadi **Selesai**; kegagalan tercatat dan admin dapat mencoba kirim ulang
+12. **Notifikasi WhatsApp** — pesan otomatis dikirim melalui bot Baileys saat status pesanan menjadi **Siap Diambil**; kegagalan tercatat dan owner dapat mencoba kirim ulang
 
 Cakupan layanan (ditampilkan di dashboard admin): `SERVICE_AREA` di `src/lib/data.ts`.
+
+## Hak Akses
+
+| Role | Hak akses |
+|---|---|
+| `CUSTOMER` | Login, membuat pesanan, melihat riwayat sendiri, dan mengubah profil |
+| `ADMIN` | Melihat dashboard dan mengatur harga |
+| `OWNER` | Semua fitur admin, ditambah mengatur harga, laporan keuangan, dan pengeluaran |
+
+- Admin tidak dapat membuka laporan keuangan atau pengeluaran.
+- Owner memiliki akses penuh terhadap harga, laporan keuangan, pengeluaran, dan
+  fitur operasional lainnya.
 
 ## Stack
 
@@ -117,9 +130,9 @@ yang meneruskan hanya endpoint `/send` ke `127.0.0.1:3001`, lalu isi
 membuka endpoint bot melalui HTTP publik. Vercel tetap memanggil bot dari route
 status pesanan; hanya proses Baileys yang berada di luar Vercel.
 
-Saat status diubah menjadi **Selesai**, pelanggan menerima pesan pada nomor WhatsApp
+Saat status diubah menjadi **Siap Diambil**, pelanggan menerima pesan pada nomor WhatsApp
 pesanannya beserta ringkasan struk teks. Jika bot tidak aktif atau pengiriman gagal,
-status pesanan tetap selesai; kegagalan dicatat dan admin dapat mengirim ulang dari
+status pesanan tetap **Siap Diambil**; kegagalan dicatat dan owner dapat mengirim ulang dari
 dashboard. Pengiriman retry bersifat best-effort: kegagalan proses tepat saat provider
 telah menerima pesan dapat menyebabkan duplikat pada retry. Gunakan notifikasi hanya
 untuk pelanggan yang setuju dihubungi melalui WhatsApp.
@@ -168,9 +181,9 @@ src/
   `DIBATALKAN` sebagai status terminal di luar tahapan (`ORDER_STATUSES` dan
   `STATUS_CANCELLED` di `src/lib/data.ts`).
 - **Pencarian nama pemilik nomor (OSINT)** hanya jalan di jalur pesanan datang langsung,
-  dan hanya untuk sesi admin. Urutan sumbernya `akun` -> `catatan` -> `osint`:
+  dan hanya untuk sesi owner. Urutan sumbernya `akun` -> `catatan` -> `osint`:
   1. `User` yang nomornya cocok,
-  2. tabel `Contact` (nama yang pernah admin input),
+  2. tabel `Contact` (nama yang pernah owner input),
   3. Truecaller lewat `src/lib/osint.ts` (`search5-noneu.truecaller.com/v2/search`).
 
   Hasil OSINT langsung disimpan ke `Contact`, jadi hitungan berikutnya instan dan kuota
@@ -190,12 +203,16 @@ src/
   (`0878 8056-8880` dan `6287880568880` disamakan lewat `normalizePhone`). Kolom punya
   default `""` hanya agar bisa ditambahkan ke tabel berisi data; pencarian menolak nilai
   kosong.
-- **Pesanan tanpa login**: `userId` bisa `null`. Kalau admin yang menginput, pesanan tidak
-  menempel ke akun admin — dipautkan ke akun pemilik nomor hanya jika akun itu ada.
+- **Pembuatan pesanan wajib login**: pengguna harus memiliki sesi aktif untuk membuat
+  pesanan. Pelacakan tetap tersedia melalui nomor resi atau WhatsApp.
+- **Pesanan manual**: hanya tersedia untuk owner.
 - **Pencarian terbuka** `GET /api/orders/lookup?q=`: cocok persis setelah dinormalkan,
-  maksimal 20 hasil. Data pelanggan (`user`) hanya dikirim saat peminta admin.
-- **Halaman Pengeluaran dihapus** dari panel, tapi `Expense` dan `GET/POST /api/expenses`
-  masih ada karena dipakai diagram lingkaran di `/admin/reports`.
+  maksimal 20 hasil. Data pelanggan (`user`) hanya dikirim saat peminta owner.
+- **Pengeluaran (owner)** tersedia pada panel owner. `Expense` dan
+  `GET/POST /api/expenses` digunakan untuk mencatat pengeluaran dan menampilkan
+  diagram pada laporan keuangan.
+- **Pembatalan pesanan**: hanya boleh dilakukan saat status `MENUNGGU`. Setelah status
+  menjadi `DIPROSES`, pesanan tidak dapat dibatalkan.
 - Ongkos antar jemput: **Rp 0 (gratis)**, diatur lewat `DELIVERY_FEE` di `src/lib/data.ts`.
 - **Tarif per potong** ada di tabel `PriceItem` (60 baris), diketik ulang dari struk cetak
   Rossy. Sumber: `prisma/prices.ts`, masuk lewat `npm run db:seed`, dibaca lewat
@@ -220,7 +237,7 @@ src/
     `src/app/api/geocode/route.ts`. Google: 10.000 geocoding/bulan gratis (skema per-SKU
     sejak Maret 2025), tapi butuh akun billing + kartu.
 - Belum ada alur OTP. Ganti password memakai konfirmasi password sekarang (jalur yang
-  tidak butuh layanan eksternal). Email login tidak bisa diubah sendiri, lewat admin.
+  tidak butuh layanan eksternal). Email login tidak bisa diubah sendiri, lewat owner.
 - Foto profil disimpan sebagai data URL di kolom `User.avatar`. Serverless Vercel tidak
   bisa menulis file ke disk; kalau nanti butuh foto besar, pindah ke Vercel Blob.
 - Foto di `public/` dari Wikimedia Commons (lihat kredit di footer).

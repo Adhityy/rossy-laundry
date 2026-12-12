@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { isStaffRole } from "@/lib/roles";
-import { sendOrderCompletionNotification } from "@/lib/whatsapp-notifications";
+import { sendOrderReadyNotification } from "@/lib/whatsapp-notifications";
 
 export async function POST(
   _request: Request,
@@ -15,7 +15,7 @@ export async function POST(
 
   try {
     const { id } = await params;
-    const result = await sendOrderCompletionNotification(id);
+    const result = await sendOrderReadyNotification(id);
     return NextResponse.json(result, { status: result.sent ? 200 : 502 });
   } catch (error) {
     console.error("Gagal memproses retry notifikasi WhatsApp", error);

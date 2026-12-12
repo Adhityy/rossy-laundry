@@ -75,7 +75,7 @@ export function ServicesSection() {
   return (
     <section
       id="layanan"
-      className="mx-auto max-w-7xl scroll-mt-0 px-4 py-20 sm:px-6 lg:py-28 overflow-hidden"
+      className="mx-auto max-w-7xl scroll-mt-16 overflow-hidden px-4 pb-8 pt-0 sm:px-6 lg:pb-9"
     >
       <motion.div 
         initial={{ opacity: 0, y: 20 }}
@@ -87,10 +87,10 @@ export function ServicesSection() {
         <p className="text-xs font-semibold uppercase tracking-wider text-primary">
           Layanan Kami
         </p>
-        <h2 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
+        <h2 className="mt-1.5 text-3xl font-semibold tracking-tight sm:text-4xl">
           Pilihan cuci sesuai kebutuhan Anda
         </h2>
-        <p className="mt-4 text-base leading-relaxed text-muted-foreground">
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-base">
           Enam layanan, satu harga terbuka. Pilih yang cocok dengan jenis cucian Anda.
         </p>
       </motion.div>
@@ -100,7 +100,7 @@ export function ServicesSection() {
         initial="hidden"
         whileInView="visible"
         viewport={{ once: true, amount: 0.1 }}
-        className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
+        className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3"
       >
         {services.map((s) => (
           <motion.article
@@ -111,7 +111,7 @@ export function ServicesSection() {
               (("tint" in s) ? "border-primary/30 bg-accent/50" : "border-border")
             }
           >
-            <div className="relative aspect-[16/9] overflow-hidden bg-muted">
+            <div className="relative aspect-[16/6] overflow-hidden bg-muted">
               <Image
                 src={s.image}
                 alt={s.imageAlt}
@@ -120,12 +120,12 @@ export function ServicesSection() {
                 className="object-cover transition-transform duration-500 group-hover:scale-105"
               />
             </div>
-            <div className="p-5">
-              <span className={`grid size-10 place-items-center rounded-xl ${("tint" in s) ? "bg-primary text-primary-foreground shadow-sm shadow-primary/25" : "bg-accent text-primary"}`}>
-                <s.icon size={18} strokeWidth={1.85} />
+            <div className="p-3">
+              <span className={`grid size-8 place-items-center rounded-xl ${("tint" in s) ? "bg-primary text-primary-foreground shadow-sm shadow-primary/25" : "bg-accent text-primary"}`}>
+                <s.icon size={17} strokeWidth={1.85} />
               </span>
-              <h3 className="mt-3 text-lg font-semibold">{s.title}</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{s.desc}</p>
+              <h3 className="mt-1.5 text-base font-semibold">{s.title}</h3>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">{s.desc}</p>
             </div>
           </motion.article>
         ))}

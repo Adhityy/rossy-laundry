@@ -5,7 +5,7 @@ import { ORDER_STATUSES, STATUS_CANCELLED } from "@/lib/data";
 import { nextOrderStatus } from "@/lib/business";
 import { isStaffRole } from "@/lib/roles";
 import { prisma } from "@/lib/prisma";
-import { sendOrderCompletionNotification } from "@/lib/whatsapp-notifications";
+import { sendOrderReadyNotification } from "@/lib/whatsapp-notifications";
 
 const allowedStatuses = ORDER_STATUSES.map((status) => status.key) as readonly string[];
 const schema = z.object({
@@ -89,8 +89,8 @@ export async function PATCH(
       return NextResponse.json({ error: "Status pesanan berubah. Muat ulang lalu coba lagi." }, { status: 409 });
     }
 
-    if (data.status === "SELESAI") {
-      const whatsappNotification = await sendOrderCompletionNotification(id);
+    if (data.status === "SIAP_DIAMBIL") {
+      const whatsappNotification = await sendOrderReadyNotification(id);
       return NextResponse.json({ ...result, whatsappNotification });
     }
     return NextResponse.json(result);
